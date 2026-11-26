@@ -254,7 +254,13 @@ jobs:
                   kandidaten.append(ziel)
 
           if not kandidaten:
-              raise SystemExit("Cron-Lauf wurde vor der Sollzeit gestartet.")
+              print(
+                  "Schedule-Lauf liegt vor dem ersten vorgesehenen Zeitfenster. "
+                  "Er wird kontrolliert übersprungen; kein Workflow-Fehler."
+              )
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+                  fh.write("run_analysis=false\n")
+              raise SystemExit(0)
 
           zielzeit = max(kandidaten)
           verzoegerung = int((jetzt - zielzeit).total_seconds() // 60)
