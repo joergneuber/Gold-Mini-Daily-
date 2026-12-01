@@ -1,4 +1,0 @@
-Temporary GitHub write-access verification.
-Branch: multi-strategy
-Purpose: verify that the connected GitHub integration can create and remove a file on the explicitly authorized development branch.
-This file is intended to be deleted immediately after verification.
