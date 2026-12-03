@@ -398,6 +398,15 @@ class TransactionWriter:
             if (not isinstance(affected, list) or not all(isinstance(x, str) and x for x in affected)
                     or affected != sorted(set(affected)) or TRANSACTION_TAB not in affected or _json(affected) != row[6]):
                 raise TransactionDataError("TRANSACTIONS contains invalid affected_tabs")
+            expected_tx_id = "tx_" + hashlib.sha256(canonical_json_bytes({
+                "identity_version": "transaction-id-v1",
+                "manual_input_ids": manual_ids,
+                "event_ids": event_ids,
+                "write_set_sha256": row[8],
+                "schema_version": row[0],
+            })).hexdigest()
+            if row[1] != expected_tx_id:
+                raise TransactionIntegrityError("TRANSACTIONS transaction_id does not match its identity metadata")
             if set(manual_ids).intersection(manual_ids_seen):
                 raise TransactionDataError("TRANSACTIONS reuses a manual_input_id across transactions")
             manual_ids_seen.update(manual_ids)
