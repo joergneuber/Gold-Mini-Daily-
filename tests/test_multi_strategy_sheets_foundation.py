@@ -109,7 +109,7 @@ def test_unknown_event_type_is_rejected_when_allowlist_is_supplied():
 def test_manual_event_id_is_deterministic_scoped_and_ordinal_sensitive():
     args = dict(
         schema_version="event-v1", manual_input_id="manual-001",
-        event_type="FILL_EVENT", event_ordinal=0,
+        event_type="FILL_EVENT", event_timestamp="2026-12-03T11:00:00Z", event_ordinal=0,
         scope={"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E"},
         payload={"quantity": "1.25", "price": "4200.50"},
     )
@@ -117,10 +117,13 @@ def test_manual_event_id_is_deterministic_scoped_and_ordinal_sensitive():
     assert first == manual_event_id(**args)
     assert first.startswith("evt_")
     assert first != manual_event_id(**{**args, "event_ordinal": 1})
+    assert first == manual_event_id(**{**args, "event_timestamp": "2026-12-03T12:00:00+01:00"})
+    assert first != manual_event_id(**{**args, "event_timestamp": "2026-12-03T11:00:01Z"})
     assert first != manual_event_id(**{**args, "event_type": "COST_EVENT"})
     assert first != manual_event_id(**{**args, "payload": {"quantity": "1.25", "price": "4201.00"}})
     assert first != manual_event_id(**{**args, "scope": {"instrument_id": "SILVER"}})
     for changed in (
+        {**args, "event_timestamp": "2026-12-03T11:00:00"}, 
         {**args, "event_ordinal": True},
         {**args, "event_ordinal": -1},
         {**args, "scope": {}},
