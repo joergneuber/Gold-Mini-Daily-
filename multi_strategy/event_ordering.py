@@ -26,6 +26,8 @@ def manual_event_order_key(event: Mapping[str, Any]) -> tuple[str, str, str]:
     """
     if not isinstance(event, Mapping):
         raise EventOrderingError("event must be an object")
+    if event.get("source") != "manual_entry":
+        raise EventOrderingError("manual event ordering only accepts source=manual_entry")
     try:
         event_id = require_event_id(event.get("event_id"))
         event_timestamp = parse_explicit_timestamp(event.get("event_timestamp"), "event_timestamp")
