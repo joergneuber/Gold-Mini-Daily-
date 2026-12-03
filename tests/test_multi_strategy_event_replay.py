@@ -37,12 +37,21 @@ def test_replay_orders_events_by_business_time_not_input_order():
 
 
 def test_replay_collapses_exact_business_retry_even_if_ingest_time_changed():
-    original = event()
-    retry = {**original, "ingest_timestamp": "2026-12-03T12:00:00Z"}
-    result = prepare_manual_event_replay([original, retry], supported_event_types_by_schema=ALLOWLIST)
-    assert result["event_count"] == 1
-    assert result["duplicate_count"] == 1
-    assert result["duplicate_event_ids"] == [original["event_id"]]
+    original = event(ingest="2026-12-03T12:00:00Z")
+    earlier_retry = {**original, "ingest_timestamp": "2026-12-03T11:01:00Z"}
+    forward = prepare_manual_event_replay(
+        [original, earlier_retry], supported_event_types_by_schema=ALLOWLIST,
+    )
+    reverse = prepare_manual_event_replay(
+        [earlier_retry, original], supported_event_types_by_schema=ALLOWLIST,
+    )
+    assert forward["event_count"] == 1
+    assert forward["duplicate_count"] == 1
+    assert forward["duplicate_event_ids"] == [original["event_id"]]
+    assert forward["events"] == reverse["events"]
+    assert forward["events"][0]["ingest_timestamp"] == "2026-12-03T11:01:00.000000Z"
+    assert forward["duplicate_event_ids"] == reverse["duplicate_event_ids"]
+    assert forward["event_log_sha256"] == reverse["event_log_sha256"]
 
 
 def test_replay_rejects_reused_event_id_with_changed_business_content():
