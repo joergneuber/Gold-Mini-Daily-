@@ -12,6 +12,7 @@ from multi_strategy.outbox import (
     delivery_decision,
     derive_outbox_status,
     outbox_message_id,
+    validate_receipt_context,
     validate_delivery_receipt,
     validate_outbox_message,
     validate_recipient_profile,
@@ -103,6 +104,11 @@ def test_sent_requires_reliable_recipient_receipt():
         validate_delivery_receipt(receipt("SENT"))
 
 
+def test_receipt_rejects_unhashable_error_class_without_leaking_type_error():
+    with pytest.raises(OutboxValidationError, match="unsupported delivery error class"):
+        validate_delivery_receipt(receipt("FAILED", error_class=["unknown"]))
+
+
 def test_unknown_smtp_delivery_is_failed_and_requires_manual_review():
     unknown = validate_delivery_receipt(
         receipt("FAILED", error_class="unknown", delivery_unknown=True, manual_review=True)
@@ -119,6 +125,42 @@ def test_skipped_duplicate_requires_proof_of_original_delivery():
     assert good.status == "SKIPPED_DUPLICATE"
     with pytest.raises(OutboxValidationError):
         validate_delivery_receipt(receipt("SKIPPED_DUPLICATE"))
+
+
+def test_receipt_optional_identifiers_are_strict_strings():
+    with pytest.raises(OutboxValidationError):
+        validate_delivery_receipt(receipt("SENT", receipt_id=123))
+    with pytest.raises(OutboxValidationError):
+        validate_delivery_receipt(receipt(
+            "SKIPPED_DUPLICATE", duplicate_of_message_id="not-an-outbox-id",
+            proof_receipt_id="receipt-1",
+        ))
+
+
+def test_duplicate_receipt_cannot_reference_its_own_message():
+    own_id = "obx_" + "a" * 64
+    with pytest.raises(OutboxValidationError):
+        validate_delivery_receipt(receipt(
+            "SKIPPED_DUPLICATE", duplicate_of_message_id=own_id, proof_receipt_id="receipt-1",
+        ))
+
+
+def test_receipt_context_binds_message_and_recipient():
+    current = receipt("SENT", receipt_id="provider-receipt-1")
+    assert validate_receipt_context(
+        current, expected_message_id=current.outbox_message_id,
+        expected_recipient_id=current.recipient_id,
+    ).status == "SENT"
+    with pytest.raises(OutboxValidationError):
+        validate_receipt_context(
+            current, expected_message_id="obx_" + "b" * 64,
+            expected_recipient_id=current.recipient_id,
+        )
+    with pytest.raises(OutboxValidationError):
+        validate_receipt_context(
+            current, expected_message_id=current.outbox_message_id,
+            expected_recipient_id="another-recipient",
+        )
 
 
 def test_outbox_status_is_derived_only_from_allowed_receipts():
