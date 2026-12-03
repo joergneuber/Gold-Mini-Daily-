@@ -78,3 +78,19 @@ These two files were already different when this work began and were not edited 
 ## Forensic source bundle
 
 The unit-test workflow now supports a one-time source bundle when a push commit message contains [package-bundle]. It packages the complete main...multi-strategy file diff, includes CHANGESET.txt and SHA256SUMS.txt, and uploads a GitHub Actions artifact. The package step is otherwise skipped on ordinary commits.
+
+
+## Follow-up hardening – 2026-12-03
+
+After the status snapshot above, two fail-closed validations were tightened:
+
+- Event secret redaction now covers the complete event envelope, including `scope` and unrecognized top-level extension fields, not only `payload`.
+- `validate_event_envelope` now requires an explicit, non-empty supported-event-type allowlist. Unknown or unregistered event types cannot pass by omitting the allowlist.
+
+Verification on the exact changed source files in the local working copy:
+- `python -m pytest -q -W error tests/test_multi_strategy_*.py`: 58 passed.
+- `python -m compileall -q multi_strategy tests`: passed.
+- Apps Script syntax check: passed.
+- Apps Script/Python snapshot-hash parity: passed.
+
+The last observed GitHub Actions green run before these two follow-up commits was run 47160108130 (57 tests) on commit 861c6f302972bcf6b108cb615437e1f481c085d5. No GitHub Actions run was returned for the subsequent follow-up commits; the 58-test result above is therefore a local verification, not a claimed remote CI result.
