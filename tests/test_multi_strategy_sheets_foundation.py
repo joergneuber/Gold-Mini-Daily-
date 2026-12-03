@@ -301,12 +301,12 @@ def test_manual_event_ordering_uses_utc_ingest_time_and_sort_only_hash():
 
     later_ingest = {
         "event_id": "evt-b", "event_timestamp": "2026-12-03T12:00:00+01:00",
-        "ingest_timestamp": "2026-12-03T11:05:00Z", "payload": {"quantity": "2"},
+        "ingest_timestamp": "2026-12-03T11:05:00Z", "source": "manual_entry", "payload": {"quantity": "2"},
         "sequence_number": 1, "broker_order_id": "must-not-be-used",
     }
     earlier_ingest = {
         "event_id": "evt-a", "event_timestamp": "2026-12-03T11:00:00Z",
-        "ingest_timestamp": "2026-12-03T11:01:00Z", "payload": {"quantity": "1"},
+        "ingest_timestamp": "2026-12-03T11:01:00Z", "source": "manual_entry", "payload": {"quantity": "1"},
         "sequence_number": 999, "broker_order_id": "also-ignored",
     }
     assert manual_event_order_key(later_ingest)[:2] == (
@@ -322,11 +322,22 @@ def test_manual_event_ordering_rejects_missing_timezone_or_payload():
 
     event = {
         "event_id": "evt-a", "event_timestamp": "2026-12-03T11:00:00",
-        "ingest_timestamp": "2026-12-03T11:01:00Z", "payload": {},
+        "ingest_timestamp": "2026-12-03T11:01:00Z", "source": "manual_entry", "payload": {},
     }
     with pytest.raises(EventOrderingError):
         manual_event_order_key(event)
     event["event_timestamp"] = "2026-12-03T11:00:00Z"
     event["payload"] = []
     with pytest.raises(EventOrderingError):
+        manual_event_order_key(event)
+
+
+def test_manual_event_ordering_rejects_non_manual_source():
+    from multi_strategy.event_ordering import EventOrderingError, manual_event_order_key
+
+    event = {
+        "event_id": "evt-a", "event_timestamp": "2026-12-03T11:00:00Z",
+        "ingest_timestamp": "2026-12-03T11:01:00Z", "source": "broker", "payload": {},
+    }
+    with pytest.raises(EventOrderingError, match="source=manual_entry"):
         manual_event_order_key(event)
