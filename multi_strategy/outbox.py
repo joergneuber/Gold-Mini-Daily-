@@ -173,7 +173,7 @@ def delivery_decision(
         return "SKIP_DUPLICATE"
     if failure_class is None:
         return "SEND"
-    if failure_class not in FAILURE_CLASSES:
+    if not isinstance(failure_class, str) or failure_class not in FAILURE_CLASSES:
         raise OutboxValidationError("failure_class must be transient, permanent, or unknown")
     if failure_class == "permanent":
         return "FAIL_PERMANENT"
