@@ -103,7 +103,7 @@ def normalize_legacy_status(
     direction = "NONE"
     values: Mapping[str, Any] = {}
 
-    if source_status == "offen" and source_signal in {"KAUF", "HALTEN"}:
+    if source_status == "offen" and isinstance(source_signal, str) and source_signal in {"KAUF", "HALTEN"}:
         status = "READY"
         direction = "LONG"
         action = "ENTRY" if source_signal == "KAUF" else "HOLD"
