@@ -88,6 +88,10 @@ def test_event_envelope_requires_explicit_versioned_event_type_allowlist():
         validate_event_envelope(event)
     with pytest.raises(SchemaValidationError, match="non-empty string allowlist"):
         validate_event_envelope(event, supported_event_types=set())
+    with pytest.raises(SchemaValidationError, match="non-empty string allowlist"):
+        validate_event_envelope(event, supported_event_types="FILL_EVENT")
+    with pytest.raises(SchemaValidationError, match="non-empty string allowlist"):
+        validate_event_envelope(event, supported_event_types=[["FILL_EVENT"]])
 
 
 def test_unknown_event_type_is_rejected_when_allowlist_is_supplied():
