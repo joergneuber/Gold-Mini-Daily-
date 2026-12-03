@@ -77,6 +77,19 @@ def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
     assert validated["manual_execution_ref"] == "receipt-123"
 
 
+def test_event_envelope_requires_explicit_versioned_event_type_allowlist():
+    event = {
+        "schema_version": "event-v1", "event_id": "e1", "event_type": "FILL_EVENT",
+        "event_timestamp": "2026-12-03T11:00:00Z", "ingest_timestamp": "2026-12-03T11:01:00Z",
+        "source": "manual_entry", "manual_input_id": "m1", "scope": {"instrument_id": "GOLD"},
+        "payload": {},
+    }
+    with pytest.raises(SchemaValidationError, match="allowlist is required"):
+        validate_event_envelope(event)
+    with pytest.raises(SchemaValidationError, match="non-empty string allowlist"):
+        validate_event_envelope(event, supported_event_types=set())
+
+
 def test_unknown_event_type_is_rejected_when_allowlist_is_supplied():
     event = {
         "schema_version": "event-v1", "event_id": "e1", "event_type": "UNKNOWN",
