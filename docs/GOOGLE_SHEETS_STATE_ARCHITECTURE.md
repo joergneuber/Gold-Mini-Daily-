@@ -75,7 +75,7 @@ Numerische Feldtypen, Dezimalpräzisionen, Mengen-/Einheiten-/Währungs-/Kostenm
 Diese Persistenzumstellung verändert keine fachlichen Regeln:
 
 - C1: getrennte Strategiepositionen mit eigenen IDs/Managementprofilen; gemeinsames Portfolio-Risikobudget.
-- C2: aggregiertes offenes initiales Gold-Risiko maximal `2.0R`; gemeinsamer periodisch fixierter `1R)-Eurobetrag.
+- C2: aggregiertes offenes initiales Gold-Risiko maximal `2.0R`; gemeinsamer periodisch fixierter `1R`-Eurobetrag.
 - C3: instrumentweiter Hedge-Blocker; Gegensignal wird `CONFLICT` und schließt keine Position.
 - C4: kein automatisches Size-Downsizing ohne ausdrückliche Strategieerlaubnis.
 - C5: simultane Signale atomar als Batch prüfen; bei Budgetüberschreitung konkurrierende neue Signale `CONFLICT`; kein Scaling/Prioritätslauf.
