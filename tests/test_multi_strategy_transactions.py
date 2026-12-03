@@ -341,6 +341,21 @@ def test_projection_only_transaction_is_rejected_without_append_record():
     assert client.batch_calls == 0
 
 
+def test_events_append_key_must_be_the_declared_event_id_column():
+    client = FakeClient()
+    plan = make_plan()
+    wrong_key = AppendRows(
+        "EVENTS",
+        (("FILL_EVENT", "event-1", "2026-12-03T11:00:00Z"),),
+        1,
+        "EVENTS!A:Z",
+    )
+    invalid = TransactionPlan(**{**plan.__dict__, "appends": (wrong_key,)})
+    with pytest.raises(TransactionDataError, match="event_id column"):
+        make_writer(client)._validate_plan(invalid)
+    assert client.batch_calls == 0
+
+
 def test_event_append_ids_must_be_in_transaction_event_ids():
     client = FakeClient()
     plan = TransactionPlan(
