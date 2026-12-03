@@ -10,6 +10,7 @@ from multi_strategy.identifiers import (
     canonical_json_bytes,
     redacted_payload_and_hash,
     stable_transaction_id,
+    manual_event_id,
 )
 from multi_strategy.schemas import (
     SchemaValidationError,
@@ -103,6 +104,30 @@ def test_unknown_event_type_is_rejected_when_allowlist_is_supplied():
     }
     with pytest.raises(SchemaValidationError):
         validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
+
+
+def test_manual_event_id_is_deterministic_scoped_and_ordinal_sensitive():
+    args = dict(
+        schema_version="event-v1", manual_input_id="manual-001",
+        event_type="FILL_EVENT", event_ordinal=0,
+        scope={"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E"},
+        payload={"quantity": "1.25", "price": "4200.50"},
+    )
+    first = manual_event_id(**args)
+    assert first == manual_event_id(**args)
+    assert first.startswith("evt_")
+    assert first != manual_event_id(**{**args, "event_ordinal": 1})
+    assert first != manual_event_id(**{**args, "event_type": "COST_EVENT"})
+    assert first != manual_event_id(**{**args, "payload": {"quantity": "1.25", "price": "4201.00"}})
+    assert first != manual_event_id(**{**args, "scope": {"instrument_id": "SILVER"}})
+    for changed in (
+        {**args, "event_ordinal": True},
+        {**args, "event_ordinal": -1},
+        {**args, "scope": {}},
+        {**args, "payload": []},
+    ):
+        with pytest.raises(ValueError):
+            manual_event_id(**changed)
 
 
 def test_transaction_id_is_stable_and_sensitive_to_write_set():
