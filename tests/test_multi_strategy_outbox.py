@@ -168,6 +168,20 @@ def test_receipt_context_binds_message_and_recipient():
         )
 
 
+def test_outbox_status_rejects_receipts_from_different_messages_or_recipients():
+    sent = receipt("SENT", receipt_id="provider-receipt-1")
+    other_message = receipt(
+        "FAILED", error_class="permanent", outbox_message_id="obx_" + "b" * 64,
+    )
+    other_recipient = receipt(
+        "FAILED", error_class="permanent", recipient_id="another-recipient",
+    )
+    with pytest.raises(OutboxValidationError, match="one message and recipient"):
+        derive_outbox_status([sent, other_message])
+    with pytest.raises(OutboxValidationError, match="one message and recipient"):
+        derive_outbox_status([sent, other_recipient])
+
+
 def test_outbox_status_is_derived_only_from_allowed_receipts():
     assert derive_outbox_status([]) is None
     assert derive_outbox_status([receipt("FAILED", error_class="permanent")]) == "FAILED"
