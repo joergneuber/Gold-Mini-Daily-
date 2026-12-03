@@ -179,3 +179,19 @@ Added `multi_strategy/event_replay.py` and `docs/EVENT_REPLAY_V1.md`:
 - Sorts the deduplicated event sequence deterministically and calculates a canonical event-log SHA-256 independent of input row order.
 - This is deliberately read-only. It does not yet create/update positions, calculate fill VWAP/cost/FX, apply D1 snapshots or C1-C7 risk reducers.
 - GitHub Actions run 47197373840: success on the replay module/test commit. All foundation tests, Python compilation, Apps Script syntax and snapshot-hash parity passed.
+
+
+## Deterministic retry selection hardening – 2026-12-03
+
+A forensic review found that deduplication previously retained whichever retry row appeared first in the source snapshot. Because the retained event's ingest timestamp participates in the documented event ordering, a shuffled input snapshot could retain a different retry representation.
+
+Correction:
+- Validate all candidate events first, then sort by the documented manual event order before deduplication.
+- For an exact retry group, retain the earliest normalized ingest timestamp deterministically.
+- Duplicate event ID reporting and the retained event sequence are now independent of source row order.
+- Regression test evaluates both input permutations and compares retained events, duplicate IDs and event-log hash.
+
+Verification:
+- GitHub Actions run 47201630347: success on commit 20fa0ca9fa557f7d0406211ec114c933f407c30d.
+- Foundation tests, Python compilation, Apps Script syntax and Python/Apps Script snapshot-hash parity passed.
+- No live Sheets writes, broker calls, backtests or writes to `main` were performed.
