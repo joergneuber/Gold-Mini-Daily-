@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -41,3 +43,33 @@ jobs:
         run: cp apps_script/MANUAL_INPUT_SUBMIT.gs /tmp/MANUAL_INPUT_SUBMIT.js && node --check /tmp/MANUAL_INPUT_SUBMIT.js
       - name: Verify Apps Script/Python snapshot hash parity
         run: node tests/manual_input_hash_parity.js
+
+      - name: Build forensic source bundle
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[package-bundle]')
+        run: |
+          git fetch origin main
+          rm -rf bundle MultiStrategy_Changes_2026-12-03.zip
+          mkdir -p bundle
+
+          git diff --name-status origin/main...HEAD > /tmp/changeset.txt
+          cp /tmp/changeset.txt bundle/CHANGESET.txt
+
+          awk '$1 != "D" { print $NF }' /tmp/changeset.txt | while IFS= read -r path; do
+            if [ -f "$path" ]; then
+              mkdir -p "bundle/$(dirname "$path")"
+              cp "$path" "bundle/$path"
+            fi
+          done
+
+          cd bundle
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          zip -qr ../MultiStrategy_Changes_2026-12-03.zip .
+
+      - name: Upload source bundle
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[package-bundle]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiStrategy_Changes_2026-12-03
+          path: MultiStrategy_Changes_2026-12-03.zip
+          if-no-files-found: error
+          retention-days: 30
