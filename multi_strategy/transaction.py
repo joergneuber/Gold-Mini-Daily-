@@ -107,6 +107,20 @@ def _tab_from_range(value: str) -> str:
     return value.split("!", 1)[0].strip().strip("'")
 
 
+def _check_append_readback_range(value: str, tab_name: str, schema_width: int) -> None:
+    """Require a full-column readback starting at A and covering the whole schema."""
+    match = re.fullmatch(
+        r"(?:'([^']+)'|([A-Za-z0-9_]+))!\\$?([A-Z]+):\\$?([A-Z]+)",
+        value,
+    )
+    if not match:
+        raise TransactionDataError("append readback_range must cover complete columns")
+    tab = match.group(1) or match.group(2)
+    first_column, last_column = _column_index(match.group(3)), _column_index(match.group(4))
+    if tab != tab_name or first_column != 0 or last_column < schema_width - 1:
+        raise TransactionDataError("append readback_range must start at column A and cover the complete schema")
+
+
 def _column_index(letters: str) -> int:
     result = 0
     for char in letters.upper():
@@ -223,8 +237,9 @@ class TransactionWriter:
             keys = [row[op.key_column_index] for row in rows]
             if any(not key for key in keys) or len(set(keys)) != len(keys):
                 raise TransactionDataError("append keys must be non-empty and unique")
-            if _tab_from_range(op.readback_range) != op.tab_name or op.tab_name not in self.sheet_ids:
+            if op.tab_name not in self.sheet_ids:
                 raise TransactionDataError(f"append tab or readback range is invalid for {op.tab_name}")
+            _check_append_readback_range(op.readback_range, op.tab_name, len(header))
 
         for op in plan.updates:
             if not isinstance(op, UpdateCells) or not isinstance(op.tab_name, str) or not isinstance(op.readback_range, str):
@@ -239,6 +254,13 @@ class TransactionWriter:
                 raise TransactionDataError("updates may not overwrite header row or use negative columns")
             if not self.headers.get(op.tab_name) or op.tab_name not in self.sheet_ids:
                 raise TransactionDataError(f"missing header schema or sheetId for {op.tab_name}")
+            schema_width = len(self.headers[op.tab_name])
+            update_width = len(op.rows[0])
+            if op.start_column_index + update_width > schema_width:
+                raise TransactionDataError(
+                    f"update for {op.tab_name} exceeds configured schema width "
+                    f"({op.start_column_index}+{update_width}>{schema_width})"
+                )
             _check_update_range(op)
 
         if plan.manual_input_ids:
