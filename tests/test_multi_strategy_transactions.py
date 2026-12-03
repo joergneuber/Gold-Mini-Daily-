@@ -276,6 +276,53 @@ def test_update_range_must_match_updatecells_start_and_dimensions():
     assert client.batch_calls == 0
 
 
+@pytest.mark.parametrize("readback", ["EVENTS!A1:C100", "EVENTS!B:Z", "EVENTS!A:B"])
+def test_append_readback_must_cover_all_rows_and_schema_columns(readback):
+    client = FakeClient()
+    plan = make_plan()
+    append = AppendRows("EVENTS", (("event-1", "FILL_EVENT", "2026-12-03T11:00:00Z"),), 0, readback)
+    invalid = TransactionPlan(**{**plan.__dict__, "appends": (append,)})
+    with pytest.raises(TransactionDataError, match="append readback_range"):
+        make_writer(client)._validate_plan(invalid)
+    assert client.batch_calls == 0
+
+
+def test_append_readback_may_cover_more_columns_than_schema():
+    client = FakeClient()
+    plan = make_plan()
+    append = AppendRows("EVENTS", (("event-1", "FILL_EVENT", "2026-12-03T11:00:00Z"),), 0, "EVENTS!A:Z")
+    valid = TransactionPlan(**{**plan.__dict__, "appends": (append,)})
+    make_writer(client)._validate_plan(valid)
+
+
+def test_update_cells_may_end_at_schema_boundary():
+    client = FakeClient()
+    plan = make_plan()
+    valid_update = UpdateCells(
+        tab_name="POSITIONS", start_row_index=1, start_column_index=1,
+        rows=(("OPEN",),), readback_range="POSITIONS!B2:B2",
+    )
+    valid = TransactionPlan(**{**plan.__dict__, "updates": (valid_update,)})
+    make_writer(client)._validate_plan(valid)
+
+
+@pytest.mark.parametrize(
+    "start_column, row, readback",
+    [(1, ("OPEN", "EXTRA"), "POSITIONS!B2:C2"), (2, ("OUTSIDE",), "POSITIONS!C2:C2")],
+)
+def test_update_cells_cannot_write_beyond_schema_width(start_column, row, readback):
+    client = FakeClient()
+    plan = make_plan()
+    invalid_update = UpdateCells(
+        tab_name="POSITIONS", start_row_index=1, start_column_index=start_column,
+        rows=(row,), readback_range=readback,
+    )
+    invalid = TransactionPlan(**{**plan.__dict__, "updates": (invalid_update,)})
+    with pytest.raises(TransactionDataError, match="exceeds configured schema width"):
+        make_writer(client)._validate_plan(invalid)
+    assert client.batch_calls == 0
+
+
 def test_append_data_without_atomic_marker_is_integrity_error():
     client = FakeClient(fail_mode="after", drop_marker=True)
     with pytest.raises(TransactionIntegrityError):
