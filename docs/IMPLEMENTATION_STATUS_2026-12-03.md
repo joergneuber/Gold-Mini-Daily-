@@ -112,3 +112,22 @@ Latest local verification after this addition:
 - Apps Script syntax and Python/Apps Script snapshot-hash parity: passed.
 
 This remains an ordering primitive only. It does not generate D3 IDs, deduplicate events, interpret fills, replay positions or calculate portfolio risk. Those steps remain gated by the unresolved instrument precision/units, exact D3 identity contract and first-fill snapshot versioning.
+
+
+
+## Follow-up hardening – 2026-12-03 (continued)
+
+The next forensic review identified and corrected the following fail-closed validation gaps on `multi-strategy`:
+
+- Projection `updateCells` writes are now bounded by the configured tab schema width.
+- Append-key preflight and recovery readback now require complete columns beginning at A and covering the full configured schema; finite row ranges can no longer hide earlier keys.
+- Quarantine retry classification now compares source, schema version, error code, redacted scope, redacted payload hash and stable manual input identity. A changed validation outcome is not silently collapsed into a duplicate.
+- Outbox receipts validate optional identifiers as non-empty strings, reject malformed or self-referential duplicate references, and expose an explicit message/recipient context-binding validator.
+- Both delivery receipt and delivery-decision error classifications reject non-string/unhashable values through the domain validation error rather than leaking a Python `TypeError`.
+- Event-type allowlists reject scalar strings and unhashable members before constructing the allowlist set.
+
+Verification:
+- GitHub Actions run 47193586586: success for transaction, quarantine and outbox validation tests, Python compilation, Apps Script syntax and hash parity.
+- GitHub Actions run 47193720722: success for the follow-up malformed outbox classification test.
+- The final allowlist-input validation and its tests were pushed after those successful runs; a new push-triggered workflow run is required before claiming the complete current HEAD as CI-verified.
+- No backtests, live Sheets operations, broker calls or writes to `main` were performed.
