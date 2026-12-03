@@ -11,6 +11,7 @@ import re
 from typing import Any, Iterable, Mapping
 
 from .identifiers import (
+    manual_event_id,
     redacted_payload_and_hash,
     redact_secrets,
     require_event_id,
@@ -159,8 +160,23 @@ def validate_event_envelope(
     ingest_timestamp = parse_explicit_timestamp(safe_event["ingest_timestamp"], "ingest_timestamp")
     redacted_payload, payload_sha256 = redacted_payload_and_hash(payload)
     manual_input_id = safe_event.get("manual_input_id")
+    event_ordinal = safe_event.get("event_ordinal")
     if source == "manual_entry":
-        manual_input_id = require_stable_manual_input_id(manual_input_id)
+        try:
+            manual_input_id = require_stable_manual_input_id(manual_input_id)
+            expected_event_id = manual_event_id(
+                schema_version=schema_version.strip(),
+                manual_input_id=manual_input_id,
+                event_type=event_type.strip(),
+                event_timestamp=event_timestamp,
+                event_ordinal=event_ordinal,
+                scope=scope,
+                payload=payload,
+            )
+        except (TypeError, ValueError) as exc:
+            raise SchemaValidationError("manual event identity fields are invalid") from exc
+        if event_id != expected_event_id:
+            raise SchemaValidationError("event_id does not match the canonical D3 manual event identity")
     elif manual_input_id is not None:
         manual_input_id = require_stable_manual_input_id(manual_input_id)
     return {
@@ -172,6 +188,7 @@ def validate_event_envelope(
         "ingest_timestamp": ingest_timestamp,
         "source": source.strip(),
         "manual_input_id": manual_input_id,
+        **({"event_ordinal": event_ordinal} if source == "manual_entry" else {}),
         "scope": dict(scope),
         "payload": redacted_payload,
         "payload_sha256": payload_sha256,
