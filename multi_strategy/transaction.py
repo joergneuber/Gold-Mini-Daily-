@@ -219,6 +219,7 @@ class TransactionWriter:
             raise TransactionDataError("created_at_utc must be an explicit timezone-aware timestamp") from None
 
         touched: set[str] = set()
+        appended_event_ids: set[str] = set()
         for op in plan.appends:
             if not isinstance(op, AppendRows) or not isinstance(op.tab_name, str) or not isinstance(op.readback_range, str):
                 raise TransactionDataError("append operation has an invalid shape")
@@ -235,14 +236,16 @@ class TransactionWriter:
             if op.tab_name == "EVENTS":
                 if header[op.key_column_index] != "event_id":
                     raise TransactionDataError("EVENTS append key_column_index must identify the event_id column")
-                if not {row[op.key_column_index] for row in rows}.issubset(set(plan.event_ids)):
-                    raise TransactionDataError("EVENTS append keys must be included in the transaction event_ids")
+                appended_event_ids.update(row[op.key_column_index] for row in rows)
             keys = [row[op.key_column_index] for row in rows]
             if any(not key for key in keys) or len(set(keys)) != len(keys):
                 raise TransactionDataError("append keys must be non-empty and unique")
             if op.tab_name not in self.sheet_ids:
                 raise TransactionDataError(f"append tab or readback range is invalid for {op.tab_name}")
             _check_append_readback_range(op.readback_range, op.tab_name, len(header))
+
+        if appended_event_ids != set(plan.event_ids):
+            raise TransactionDataError("transaction event_ids must exactly match the appended EVENTS rows")
 
         for op in plan.updates:
             if not isinstance(op, UpdateCells) or not isinstance(op.tab_name, str) or not isinstance(op.readback_range, str):
