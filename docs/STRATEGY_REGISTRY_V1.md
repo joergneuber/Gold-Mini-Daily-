@@ -19,3 +19,5 @@ The registry records the four strategies found in the current GitHub branch. It 
 - Existing entry, stop, TP, cooldown, CRV, look-ahead and management rules are not changed by this registry.
 
 Source blob SHAs are retained in code for reproducible provenance. They are source revisions, not strategy versions.
+
+The registry is metadata-only. It does not expose a signal-generation API and must not be used to create EVENTS until each strategy ID, strategy version, management profile and producer adapter is explicitly reconciled.
