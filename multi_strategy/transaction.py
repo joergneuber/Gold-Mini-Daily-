@@ -110,7 +110,7 @@ def _tab_from_range(value: str) -> str:
 def _check_append_readback_range(value: str, tab_name: str, schema_width: int) -> None:
     """Require a full-column readback starting at A and covering the whole schema."""
     match = re.fullmatch(
-        r"(?:'([^']+)'|([A-Za-z0-9_]+))!\\$?([A-Z]+):\\$?([A-Z]+)",
+        r"(?:'([^']+)'|([A-Za-z0-9_]+))!\$?([A-Z]+):\$?([A-Z]+)",
         value,
     )
     if not match:
