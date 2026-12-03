@@ -232,8 +232,11 @@ class TransactionWriter:
             if (isinstance(op.key_column_index, bool) or not isinstance(op.key_column_index, int)
                     or not 0 <= op.key_column_index < len(header)):
                 raise TransactionDataError("append key_column_index is outside the tab schema")
-            if op.tab_name == "EVENTS" and not {row[op.key_column_index] for row in rows}.issubset(set(plan.event_ids)):
-                raise TransactionDataError("EVENTS append keys must be included in the transaction event_ids")
+            if op.tab_name == "EVENTS":
+                if header[op.key_column_index] != "event_id":
+                    raise TransactionDataError("EVENTS append key_column_index must identify the event_id column")
+                if not {row[op.key_column_index] for row in rows}.issubset(set(plan.event_ids)):
+                    raise TransactionDataError("EVENTS append keys must be included in the transaction event_ids")
             keys = [row[op.key_column_index] for row in rows]
             if any(not key for key in keys) or len(set(keys)) != len(keys):
                 raise TransactionDataError("append keys must be non-empty and unique")
