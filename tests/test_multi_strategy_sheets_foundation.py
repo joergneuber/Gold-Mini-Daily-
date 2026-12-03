@@ -377,6 +377,30 @@ def test_quarantine_duplicate_requires_same_source_payload_and_manual_input_id()
     assert not is_proven_quarantine_duplicate(first, tampered)
 
 
+def test_quarantine_duplicate_requires_same_error_schema_and_scope():
+    from multi_strategy.quarantine import build_quarantine_record, is_proven_quarantine_duplicate
+
+    base = dict(
+        schema_version="quarantine-v1", source="manual_entry",
+        received_at="2026-12-03T11:00:00Z", error_code="INVALID_FILL",
+        payload={"quantity": "1.0"}, scope={"instrument_id": "GOLD"},
+    )
+    first = build_quarantine_record(quarantine_id="q-base", manual_input_id="m-1", **base)
+    changed_error = build_quarantine_record(
+        quarantine_id="q-error", manual_input_id="m-1", **{**base, "error_code": "INVALID_PRICE"}
+    )
+    changed_schema = build_quarantine_record(
+        quarantine_id="q-schema", manual_input_id="m-1", **{**base, "schema_version": "quarantine-v2"}
+    )
+    changed_scope = build_quarantine_record(
+        quarantine_id="q-scope", manual_input_id="m-1",
+        **{**base, "scope": {"instrument_id": "SILVER"}}
+    )
+    assert not is_proven_quarantine_duplicate(first, changed_error)
+    assert not is_proven_quarantine_duplicate(first, changed_schema)
+    assert not is_proven_quarantine_duplicate(first, changed_scope)
+
+
 def test_quarantine_rejects_missing_timezone_and_never_invents_ids():
     from multi_strategy.quarantine import QuarantineValidationError, build_quarantine_record
 
