@@ -341,3 +341,47 @@ def test_manual_event_ordering_rejects_non_manual_source():
     }
     with pytest.raises(EventOrderingError, match="source=manual_entry"):
         manual_event_order_key(event)
+
+
+def test_quarantine_redacts_payload_and_scope_before_hashing():
+    from multi_strategy.quarantine import build_quarantine_record
+
+    record = build_quarantine_record(
+        quarantine_id="q-001", schema_version="quarantine-v1", source="manual_entry",
+        received_at="2026-12-03T11:00:00+01:00", error_code="INVALID_FILL",
+        payload={"quantity": "1.0", "api_key": "secret"},
+        scope={"instrument_id": "GOLD", "access_token": "secret"}, manual_input_id="manual-001",
+    )
+    assert record["payload"]["api_key"] == "[REDACTED]"
+    assert record["scope"]["access_token"] == "[REDACTED]"
+    assert record["received_at"] == "2026-12-03T10:00:00.000000Z"
+    assert len(record["payload_sha256"]) == 64
+
+
+def test_quarantine_duplicate_requires_same_source_payload_and_manual_input_id():
+    from multi_strategy.quarantine import build_quarantine_record, is_proven_quarantine_duplicate
+
+    base = dict(
+        schema_version="quarantine-v1", source="manual_entry",
+        received_at="2026-12-03T11:00:00Z", error_code="INVALID_FILL",
+        payload={"quantity": "1.0"}, manual_execution_ref="receipt-shared",
+    )
+    first = build_quarantine_record(quarantine_id="q-1", manual_input_id="m-1", **base)
+    retry = build_quarantine_record(quarantine_id="q-2", manual_input_id="m-1", **base)
+    other_input = build_quarantine_record(quarantine_id="q-3", manual_input_id="m-2", **base)
+    no_identity = build_quarantine_record(quarantine_id="q-4", **base)
+    assert is_proven_quarantine_duplicate(first, retry)
+    assert not is_proven_quarantine_duplicate(first, other_input)
+    assert not is_proven_quarantine_duplicate(no_identity, no_identity)
+    tampered = {**retry, "payload": {"quantity": "2.0"}}
+    assert not is_proven_quarantine_duplicate(first, tampered)
+
+
+def test_quarantine_rejects_missing_timezone_and_never_invents_ids():
+    from multi_strategy.quarantine import QuarantineValidationError, build_quarantine_record
+
+    with pytest.raises(QuarantineValidationError):
+        build_quarantine_record(
+            quarantine_id="", schema_version="q-v1", source="manual_entry",
+            received_at="2026-12-03T11:00:00", error_code="BAD", payload={},
+        )
