@@ -11,6 +11,7 @@ from multi_strategy.identifiers import (
 )
 from multi_strategy.schemas import (
     SchemaValidationError,
+    manual_input_fields_from_headers,
     parse_decimal_string,
     parse_explicit_timestamp,
     validate_event_envelope,
@@ -181,3 +182,20 @@ def test_sheets_api_error_does_not_expose_original_message():
         SheetsClient(BrokenService(), "sheet-id").get_metadata()
     assert "private cell value" not in str(caught.value)
     assert "access token" not in str(caught.value)
+
+
+def test_manual_input_header_projection_excludes_only_metadata_fields():
+    fields = manual_input_fields_from_headers([
+        "strategy_id", "status", "manual_input_id", "quantity", "snapshot_hash", "submitted_at_utc",
+    ])
+    assert fields == ("quantity", "strategy_id")
+    with pytest.raises(SchemaValidationError):
+        manual_input_fields_from_headers(["strategy_id", "strategy_id"])
+
+
+def test_manual_input_rejects_secret_like_columns():
+    with pytest.raises(SchemaValidationError):
+        validate_manual_input(
+            {"manual_input_id": "m-secret", "status": "SUBMITTED", "api_key": "never-store"},
+            input_fields=["api_key"],
+        )

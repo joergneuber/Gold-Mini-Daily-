@@ -32,6 +32,23 @@ class SchemaValidationError(ValueError):
     pass
 
 
+MANUAL_INPUT_METADATA_FIELDS = {
+    "manual_input_id",
+    "snapshot_hash",
+    "submitted_at_utc",
+    "status",
+}
+
+
+def manual_input_fields_from_headers(headers: Iterable[str]) -> tuple[str, ...]:
+    names = tuple(headers)
+    if not names or any(not isinstance(name, str) or not name.strip() for name in names):
+        raise SchemaValidationError("MANUAL_INPUT headers must be non-empty strings")
+    if len(set(names)) != len(names):
+        raise SchemaValidationError("MANUAL_INPUT headers must be unique")
+    return tuple(sorted(name for name in names if name not in MANUAL_INPUT_METADATA_FIELDS))
+
+
 def parse_explicit_timestamp(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SchemaValidationError(f"{field_name} must be a timestamp string with an explicit timezone")
@@ -82,6 +99,8 @@ def validate_manual_input(
         raise SchemaValidationError("manual input is missing schema fields: " + ", ".join(missing))
     payload = {field: row[field] for field in fields}
     redacted_payload, snapshot_hash = redacted_payload_and_hash(payload)
+    if redacted_payload != payload:
+        raise SchemaValidationError("MANUAL_INPUT schema may not contain secret-like fields")
     supplied_hash = row.get("snapshot_hash")
     if supplied_hash not in (None, ""):
         if not isinstance(supplied_hash, str) or supplied_hash.casefold() != snapshot_hash:
