@@ -139,3 +139,24 @@ Further checks after the preceding note:
 - Outbox status derivation now rejects receipt collections that mix message IDs or recipient IDs. A SENT receipt for one message can no longer make another message appear delivered.
 - GitHub Actions run 47194197058: success on commit 8c0cc8cf92b0702252cb0ab8a588f291244ccc44, including all foundation tests, Python compilation, Apps Script syntax and hash parity.
 - The full D4.8 global event-log integrity/replay/recovery engine is still not implemented. It remains deliberately gated: D3 event-ID construction, final event schema, instrument precision/units and strategy event producers are not yet finalized. No incomplete replay engine is being presented as production-ready.
+
+
+## D3 identity and transaction recovery hardening – 2026-12-03
+
+The manual-entry D3 identity primitive is now implemented and documented in `docs/EVENT_IDENTITY_V1.md`:
+
+- Versioned SHA-256 identity over schema version, fixed source `manual_entry`, stable `manual_input_id`, event type, normalized UTC event timestamp, zero-based deterministic event ordinal, and hashes of recursively redacted scope and payload.
+- Equivalent timezone representations normalize to the same event identity.
+- The ordinal distinguishes multiple same-type events within one submitted input, including otherwise identical partial fills. It is an internal deterministic index, not an invented broker/order/fill ID.
+- The builder is a primitive only; strategy/event producer integration remains gated until event decomposition, source provenance and instrument units/precision are mapped.
+
+Additional transaction-integrity corrections:
+- Persisted transaction IDs are recomputed from marker schema version, canonical input/event ID lists and write-set hash during every TRANSACTIONS scan. A structurally valid but tampered marker ID is rejected as an integrity error.
+- The transaction event_ids set must exactly equal the event_id values in the transaction's appended EVENTS rows. Missing or extra IDs are rejected before the batch write.
+
+Verification:
+- GitHub Actions run 47196568581: success for persisted transaction marker identity verification and all foundation checks.
+- GitHub Actions run 47196669808: success for exact EVENTS/transaction ID correspondence and all foundation checks.
+- GitHub Actions run 47196835711: success for manual D3 identity determinism, ordinal separation, scope/payload binding, UTC-equivalent timestamps and invalid input rejection; Python compilation, Apps Script syntax and snapshot-hash parity also passed.
+- A docs-only follow-up run for the current documentation HEAD is being checked separately.
+- No backtests, live Sheets operations, broker calls or writes to main were performed.
