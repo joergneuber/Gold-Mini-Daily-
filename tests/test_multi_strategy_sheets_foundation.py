@@ -53,17 +53,22 @@ def test_manual_input_requires_stable_id_submitted_status_and_hash():
 
 
 def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
-    event = {
+    identity_args = {
         "schema_version": "event-v1",
-        "event_id": "d3-event-001",
+        "manual_input_id": "manual-001",
         "event_type": "FILL_EVENT",
+        "event_timestamp": "2026-12-03T11:00:00.000000Z",
+        "event_ordinal": 0,
+        "scope": {"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E", "client_secret": "scope-secret"},
+        "payload": {"quantity": "1.25", "price": "4200.50", "api_key": "do-not-store"},
+    }
+    event = {
+        **identity_args,
+        "event_id": manual_event_id(**identity_args),
         "event_timestamp": "2026-12-03T12:00:00+01:00",
         "ingest_timestamp": "2026-12-03T11:05:00Z",
         "source": "manual_entry",
-        "manual_input_id": "manual-001",
         "manual_execution_ref": "receipt-123",
-        "scope": {"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E", "client_secret": "scope-secret"},
-        "payload": {"quantity": "1.25", "price": "4200.50", "api_key": "do-not-store"},
         "authorization": "top-level-secret",
     }
     validated = validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
@@ -76,6 +81,29 @@ def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
     assert validated["authorization"] == "[REDACTED]"
     assert validated["payload_sha256"]
     assert validated["manual_execution_ref"] == "receipt-123"
+
+
+def test_manual_event_envelope_rejects_noncanonical_event_id_and_missing_ordinal():
+    event = {
+        "schema_version": "event-v1", "event_id": "legacy-id", "event_type": "FILL_EVENT",
+        "event_timestamp": "2026-12-03T11:00:00Z", "ingest_timestamp": "2026-12-03T11:01:00Z",
+        "source": "manual_entry", "manual_input_id": "m1", "scope": {"instrument_id": "GOLD"},
+        "payload": {"quantity": "1.0"},
+    }
+    with pytest.raises(SchemaValidationError, match="manual event identity fields"):
+        validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
+    identity_args = {
+        "schema_version": "event-v1", "manual_input_id": "m1", "event_type": "FILL_EVENT",
+        "event_timestamp": "2026-12-03T11:00:00Z", "event_ordinal": 0,
+        "scope": {"instrument_id": "GOLD"}, "payload": {"quantity": "1.0"},
+    }
+    event["event_ordinal"] = 0
+    event["event_id"] = manual_event_id(**identity_args)
+    validated = validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
+    assert validated["event_ordinal"] == 0
+    event["event_ordinal"] = 1
+    with pytest.raises(SchemaValidationError, match="canonical D3"):
+        validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
 
 
 def test_event_envelope_requires_explicit_versioned_event_type_allowlist():
