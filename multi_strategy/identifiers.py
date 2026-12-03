@@ -55,6 +55,48 @@ def require_event_id(value: Any) -> str:
     return value.strip()
 
 
+def manual_event_id(
+    *,
+    schema_version: str,
+    manual_input_id: str,
+    event_type: str,
+    event_ordinal: int,
+    scope: Mapping[str, Any],
+    payload: Mapping[str, Any],
+) -> str:
+    """Create a retry-stable D3 ID for one immutable manual-input event.
+
+    event_ordinal is a zero-based, deterministic index within one submitted
+    manual_input_id. event type separates different event roles; scope and the
+    redacted payload hash bind the ID to the actual event content. No broker,
+    order, fill or user-supplied execution reference is invented or consulted.
+    """
+    if not isinstance(schema_version, str) or not schema_version.strip():
+        raise ValueError("schema_version must be non-empty")
+    manual_id = require_stable_manual_input_id(manual_input_id)
+    if not isinstance(event_type, str) or not event_type.strip():
+        raise ValueError("event_type must be non-empty")
+    if isinstance(event_ordinal, bool) or not isinstance(event_ordinal, int) or event_ordinal < 0:
+        raise ValueError("event_ordinal must be a non-negative integer")
+    if not isinstance(scope, Mapping) or not scope:
+        raise ValueError("scope must be a non-empty object")
+    if not isinstance(payload, Mapping):
+        raise ValueError("payload must be an object")
+    clean_scope, scope_hash = redacted_payload_and_hash(scope)
+    clean_payload, payload_hash = redacted_payload_and_hash(payload)
+    material = {
+        "identity_version": "manual-event-id-v1",
+        "schema_version": schema_version.strip(),
+        "source": "manual_entry",
+        "manual_input_id": manual_id,
+        "event_type": event_type.strip(),
+        "event_ordinal": event_ordinal,
+        "scope_sha256": scope_hash,
+        "payload_sha256": payload_hash,
+    }
+    return "evt_" + hashlib.sha256(canonical_json_bytes(material)).hexdigest()
+
+
 def redact_secrets(value: Any) -> Any:
     """Return a recursively redacted copy; never mutate the caller's payload."""
     if isinstance(value, Mapping):
