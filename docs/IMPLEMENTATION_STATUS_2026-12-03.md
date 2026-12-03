@@ -74,3 +74,7 @@ The initial comparison of main against multi-strategy shows two workflow-only di
 - mini_daily_gold.yml adds the same main-only guard to the run job.
 
 These two files were already different when this work began and were not edited during this implementation. Their corresponding files on main remain unchanged. The new Sheets worker is a separate workflow file.
+
+## Forensic source bundle
+
+The unit-test workflow now supports a one-time source bundle when a push commit message contains [package-bundle]. It packages the complete main...multi-strategy file diff, includes CHANGESET.txt and SHA256SUMS.txt, and uploads a GitHub Actions artifact. The package step is otherwise skipped on ordinary commits.
