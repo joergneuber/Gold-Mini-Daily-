@@ -160,3 +160,10 @@ Verification:
 - GitHub Actions run 47196835711: success for manual D3 identity determinism, ordinal separation, scope/payload binding, UTC-equivalent timestamps and invalid input rejection; Python compilation, Apps Script syntax and snapshot-hash parity also passed.
 - A docs-only follow-up run for the current documentation HEAD is being checked separately.
 - No backtests, live Sheets operations, broker calls or writes to main were performed.
+
+
+## Canonical D3 validation enforcement – final CI check
+
+- `validate_event_envelope` now requires `event_ordinal` for `source=manual_entry` and recomputes the D3 ID from the normalized, redacted event data. Arbitrary or stale manual event IDs are rejected.
+- The initial CI run exposed a stale assertion in the existing test fixture; the assertion was corrected to compare against the canonical ID builder.
+- GitHub Actions run 47197179612: success on commit c4922e4060f69d1c2f78c10e785e8f06e0f860a0. All 83 foundation tests passed; Python compilation, Apps Script syntax and Python/Apps Script snapshot-hash parity passed.
