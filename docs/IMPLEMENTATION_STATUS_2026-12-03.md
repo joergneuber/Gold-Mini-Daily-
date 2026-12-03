@@ -167,3 +167,15 @@ Verification:
 - `validate_event_envelope` now requires `event_ordinal` for `source=manual_entry` and recomputes the D3 ID from the normalized, redacted event data. Arbitrary or stale manual event IDs are rejected.
 - The initial CI run exposed a stale assertion in the existing test fixture; the assertion was corrected to compare against the canonical ID builder.
 - GitHub Actions run 47197179612: success on commit c4922e4060f69d1c2f78c10e785e8f06e0f860a0. All 83 foundation tests passed; Python compilation, Apps Script syntax and Python/Apps Script snapshot-hash parity passed.
+
+
+## D4.8 event-log replay preparation – 2026-12-03
+
+Added `multi_strategy/event_replay.py` and `docs/EVENT_REPLAY_V1.md`:
+
+- Validates every manual event against its versioned event-type allowlist and canonical D3 ID.
+- Collapses exact retry duplicates by event ID and immutable business content; later ingest timestamps do not create a second business event.
+- Rejects event-ID reuse with changed business content.
+- Sorts the deduplicated event sequence deterministically and calculates a canonical event-log SHA-256 independent of input row order.
+- This is deliberately read-only. It does not yet create/update positions, calculate fill VWAP/cost/FX, apply D1 snapshots or C1-C7 risk reducers.
+- GitHub Actions run 47197373840: success on the replay module/test commit. All foundation tests, Python compilation, Apps Script syntax and snapshot-hash parity passed.
