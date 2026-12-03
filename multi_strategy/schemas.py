@@ -12,6 +12,7 @@ from typing import Any, Iterable, Mapping
 
 from .identifiers import (
     redacted_payload_and_hash,
+    redact_secrets,
     require_event_id,
     require_stable_manual_input_id,
 )
@@ -119,12 +120,15 @@ def validate_event_envelope(
 ) -> dict[str, Any]:
     if not isinstance(event, Mapping):
         raise SchemaValidationError("event must be an object")
-    missing = [field for field in REQUIRED_EVENT_FIELDS if field not in event]
+    # Redact the complete envelope, not only payload: secrets can otherwise
+    # leak through scope or unrecognized extension fields before persistence.
+    safe_event = redact_secrets(event)
+    missing = [field for field in REQUIRED_EVENT_FIELDS if field not in safe_event]
     if missing:
         raise SchemaValidationError("event is missing required fields: " + ", ".join(missing))
-    schema_version = event["schema_version"]
-    event_type = event["event_type"]
-    source = event["source"]
+    schema_version = safe_event["schema_version"]
+    event_type = safe_event["event_type"]
+    source = safe_event["source"]
     if not isinstance(schema_version, str) or not schema_version.strip():
         raise SchemaValidationError("schema_version must be non-empty")
     if not isinstance(event_type, str) or not event_type.strip():
@@ -133,23 +137,23 @@ def validate_event_envelope(
         raise SchemaValidationError("event_type is not supported by this schema version")
     if not isinstance(source, str) or not source.strip():
         raise SchemaValidationError("source must be non-empty")
-    scope = event["scope"]
-    payload = event["payload"]
+    scope = safe_event["scope"]
+    payload = safe_event["payload"]
     if not isinstance(scope, Mapping) or not scope:
         raise SchemaValidationError("scope must be a non-empty object")
     if not isinstance(payload, Mapping):
         raise SchemaValidationError("payload must be an object")
-    event_id = require_event_id(event["event_id"])
-    event_timestamp = parse_explicit_timestamp(event["event_timestamp"], "event_timestamp")
-    ingest_timestamp = parse_explicit_timestamp(event["ingest_timestamp"], "ingest_timestamp")
+    event_id = require_event_id(safe_event["event_id"])
+    event_timestamp = parse_explicit_timestamp(safe_event["event_timestamp"], "event_timestamp")
+    ingest_timestamp = parse_explicit_timestamp(safe_event["ingest_timestamp"], "ingest_timestamp")
     redacted_payload, payload_sha256 = redacted_payload_and_hash(payload)
-    manual_input_id = event.get("manual_input_id")
+    manual_input_id = safe_event.get("manual_input_id")
     if source == "manual_entry":
         manual_input_id = require_stable_manual_input_id(manual_input_id)
     elif manual_input_id is not None:
         manual_input_id = require_stable_manual_input_id(manual_input_id)
     return {
-        **dict(event),
+        **dict(safe_event),
         "schema_version": schema_version.strip(),
         "event_id": event_id,
         "event_type": event_type.strip(),
