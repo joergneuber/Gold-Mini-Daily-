@@ -293,3 +293,40 @@ def test_only_transaction_writer_calls_the_sheets_batch_update_boundary():
 def test_sheets_service_object_is_not_exposed_as_a_public_attribute():
     client = SheetsClient(_Service(), "sheet-id")
     assert not hasattr(client, "service")
+
+
+
+def test_manual_event_ordering_uses_utc_ingest_time_and_sort_only_hash():
+    from multi_strategy.event_ordering import manual_event_order_key, sort_manual_events
+
+    later_ingest = {
+        "event_id": "evt-b", "event_timestamp": "2026-12-03T12:00:00+01:00",
+        "ingest_timestamp": "2026-12-03T11:05:00Z", "payload": {"quantity": "2"},
+        "sequence_number": 1, "broker_order_id": "must-not-be-used",
+    }
+    earlier_ingest = {
+        "event_id": "evt-a", "event_timestamp": "2026-12-03T11:00:00Z",
+        "ingest_timestamp": "2026-12-03T11:01:00Z", "payload": {"quantity": "1"},
+        "sequence_number": 999, "broker_order_id": "also-ignored",
+    }
+    assert manual_event_order_key(later_ingest)[:2] == (
+        "2026-12-03T11:00:00.000000Z", "2026-12-03T11:05:00.000000Z"
+    )
+    ordered = sort_manual_events([later_ingest, earlier_ingest])
+    assert [item["event_id"] for item in ordered] == ["evt-a", "evt-b"]
+    assert later_ingest["event_id"] == "evt-b"  # sorting never rewrites identity
+
+
+def test_manual_event_ordering_rejects_missing_timezone_or_payload():
+    from multi_strategy.event_ordering import EventOrderingError, manual_event_order_key
+
+    event = {
+        "event_id": "evt-a", "event_timestamp": "2026-12-03T11:00:00",
+        "ingest_timestamp": "2026-12-03T11:01:00Z", "payload": {},
+    }
+    with pytest.raises(EventOrderingError):
+        manual_event_order_key(event)
+    event["event_timestamp"] = "2026-12-03T11:00:00Z"
+    event["payload"] = []
+    with pytest.raises(EventOrderingError):
+        manual_event_order_key(event)
