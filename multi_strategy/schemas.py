@@ -120,6 +120,11 @@ def validate_event_envelope(
 ) -> dict[str, Any]:
     if not isinstance(event, Mapping):
         raise SchemaValidationError("event must be an object")
+    if supported_event_types is None:
+        raise SchemaValidationError("a versioned supported_event_types allowlist is required")
+    supported = frozenset(supported_event_types)
+    if not supported or any(not isinstance(item, str) or not item.strip() for item in supported):
+        raise SchemaValidationError("supported_event_types must be a non-empty string allowlist")
     # Redact the complete envelope, not only payload: secrets can otherwise
     # leak through scope or unrecognized extension fields before persistence.
     safe_event = redact_secrets(event)
@@ -133,7 +138,7 @@ def validate_event_envelope(
         raise SchemaValidationError("schema_version must be non-empty")
     if not isinstance(event_type, str) or not event_type.strip():
         raise SchemaValidationError("event_type must be non-empty")
-    if supported_event_types is not None and event_type not in set(supported_event_types):
+    if event_type not in supported:
         raise SchemaValidationError("event_type is not supported by this schema version")
     if not isinstance(source, str) or not source.strip():
         raise SchemaValidationError("source must be non-empty")
