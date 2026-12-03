@@ -38,9 +38,6 @@ def prepare_manual_event_replay(
         raise EventReplayError("a non-empty schema-version event allowlist mapping is required")
 
     validated: list[dict[str, Any]] = []
-    seen: dict[str, bytes] = {}
-    duplicate_event_ids: list[str] = []
-
     for raw in events:
         if not isinstance(raw, Mapping):
             raise EventReplayError("event log contains a non-object record")
@@ -54,7 +51,15 @@ def prepare_manual_event_replay(
             )
         except (SchemaValidationError, TypeError, ValueError) as exc:
             raise EventReplayError("event log contains an invalid event envelope") from exc
+        validated.append(event)
 
+    # Sort before deduplication so the retained retry has the earliest
+    # normalized ingest timestamp, independent of source row order.
+    candidates = sort_manual_events(validated)
+    seen: dict[str, bytes] = {}
+    duplicate_event_ids: list[str] = []
+    ordered: list[dict[str, Any]] = []
+    for event in candidates:
         event_id = event["event_id"]
         business_bytes = canonical_json_bytes(_business_record(event))
         previous = seen.get(event_id)
@@ -64,9 +69,8 @@ def prepare_manual_event_replay(
             duplicate_event_ids.append(event_id)
             continue
         seen[event_id] = business_bytes
-        validated.append(event)
+        ordered.append(event)
 
-    ordered = sort_manual_events(validated)
     log_sha256 = hashlib.sha256(canonical_json_bytes([
         _business_record(event) for event in ordered
     ])).hexdigest()
