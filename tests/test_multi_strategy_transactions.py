@@ -1,0 +1,273 @@
+from __future__ import annotations
+
+import pytest
+
+from multi_strategy.sheets_client import SheetsApiError
+from multi_strategy.transaction import (
+    AppendRows,
+    TransactionDataError,
+    TransactionIntegrityError,
+    TransactionOutcomeUnknown,
+    TransactionRejected,
+    TransactionPlan,
+    TransactionWriter,
+    TRANSACTION_HEADERS,
+    UpdateCells,
+)
+
+
+class FakeClient:
+    def __init__(self, *, duplicate_event=False, fail_mode=None, drop_event=False, drop_marker=False):
+        self.sheet_ids = {"EVENTS": 1, "POSITIONS": 2, "TRANSACTIONS": 3}
+        self.tabs = {
+            "EVENTS": [["event_id", "event_type", "event_timestamp"]],
+            "TRANSACTIONS": [list(TRANSACTION_HEADERS)],
+            "POSITIONS": [["position_id", "status"]],
+        }
+        if duplicate_event:
+            self.tabs["EVENTS"].append(["event-1", "FILL_EVENT", "2026-12-03T11:00:00Z"])
+        self.ranges = {}
+        self.fail_mode = fail_mode
+        self.drop_event = drop_event
+        self.drop_marker = drop_marker
+        self.batch_calls = 0
+
+    def read_values(self, range_a1):
+        tab_name = range_a1.split("!", 1)[0].strip("'")
+        if range_a1.endswith("!1:1"):
+            return self.tabs[tab_name][:1]
+        if range_a1 == "EVENTS!A:Z":
+            return self.tabs["EVENTS"]
+        if range_a1 == "TRANSACTIONS!A:K":
+            return self.tabs["TRANSACTIONS"]
+        return self.ranges.get(range_a1, [])
+
+    @staticmethod
+    def _decode_rows(rows):
+        return [
+            [cell.get("userEnteredValue", {}).get("stringValue", "") for cell in row["values"]]
+            for row in rows
+        ]
+
+    def batch_update(self, requests):
+        self.batch_calls += 1
+        if self.fail_mode == "before":
+            raise SheetsApiError("atomic batch update", None, "Timeout")
+        if self.fail_mode == "forbidden":
+            raise SheetsApiError("atomic batch update", 403, "Forbidden")
+        for request in requests:
+            if "appendCells" in request:
+                body = request["appendCells"]
+                tab_name = next(name for name, sheet_id in self.sheet_ids.items() if sheet_id == body["sheetId"])
+                rows = self._decode_rows(body["rows"])
+                if tab_name == "EVENTS" and self.drop_event:
+                    continue
+                if tab_name == "TRANSACTIONS" and self.drop_marker:
+                    continue
+                self.tabs.setdefault(tab_name, []).extend(rows)
+            elif "updateCells" in request:
+                body = request["updateCells"]
+                tab_name = next(name for name, sheet_id in self.sheet_ids.items() if sheet_id == body["start"]["sheetId"])
+                rows = self._decode_rows(body["rows"])
+                self.ranges[f"{tab_name}!A2:B2"] = rows
+        if self.fail_mode == "after":
+            raise SheetsApiError("atomic batch update", None, "Timeout")
+        return {"replies": [{} for _ in requests]}
+
+
+def make_plan():
+    return TransactionPlan(
+        manual_input_ids=("manual-1",),
+        input_snapshot_hashes={"manual-1": "a" * 64},
+        event_ids=("event-1",),
+        schema_version="transaction-v1",
+        replay_version="replay-v1",
+        created_at_utc="2026-12-03T11:00:00Z",
+        appends=(
+            AppendRows(
+                tab_name="EVENTS",
+                rows=(("event-1", "FILL_EVENT", "2026-12-03T11:00:00Z"),),
+                key_column_index=0,
+                readback_range="EVENTS!A:Z",
+            ),
+        ),
+        updates=(
+            UpdateCells(
+                tab_name="POSITIONS",
+                start_row_index=1,
+                start_column_index=0,
+                rows=(("position-1", "OPEN"),),
+                readback_range="POSITIONS!A2:B2",
+            ),
+        ),
+    )
+
+
+def make_writer(client):
+    return TransactionWriter(
+        client,
+        {"EVENTS": 1, "POSITIONS": 2, "TRANSACTIONS": 3},
+        {"EVENTS": ("event_id", "event_type", "event_timestamp"), "POSITIONS": ("position_id", "status")},
+    )
+
+
+def test_commit_publishes_event_projection_and_marker_in_one_batch():
+    client = FakeClient()
+    result = make_writer(client).commit(make_plan())
+    assert result.status == "COMMITTED"
+    assert not result.already_committed
+    assert client.batch_calls == 1
+    assert client.tabs["EVENTS"][1][0] == "event-1"
+    assert client.tabs["TRANSACTIONS"][1][1] == result.transaction_id
+    assert client.tabs["TRANSACTIONS"][1][2] == "PREPARED"
+    assert client.ranges["POSITIONS!A2:B2"] == [["position-1", "OPEN"]]
+
+
+def test_repeated_same_transaction_is_idempotent_and_does_not_write_again():
+    client = FakeClient()
+    writer = make_writer(client)
+    first = writer.commit(make_plan())
+    second = writer.commit(make_plan())
+    assert second.transaction_id == first.transaction_id
+    assert second.already_committed
+    assert client.batch_calls == 1
+
+
+def test_lost_response_after_atomic_apply_is_resolved_by_read_after_write():
+    client = FakeClient(fail_mode="after")
+    result = make_writer(client).commit(make_plan())
+    assert result.status == "COMMITTED"
+    assert client.batch_calls == 1
+
+
+def test_lost_response_without_marker_is_unknown_and_never_blindly_retried():
+    client = FakeClient(fail_mode="before")
+    with pytest.raises(TransactionOutcomeUnknown):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 1
+
+
+def test_duplicate_event_key_blocks_write_before_batch():
+    client = FakeClient(duplicate_event=True)
+    with pytest.raises(TransactionDataError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 0
+
+
+def test_same_manual_input_id_cannot_be_rebooked_under_a_different_write_set():
+    client = FakeClient()
+    writer = make_writer(client)
+    writer.commit(make_plan())
+    changed = TransactionPlan(
+        **{
+            **make_plan().__dict__,
+            "event_ids": ("event-2",),
+            "appends": (
+                AppendRows("EVENTS", (("event-2", "FILL_EVENT", "2026-12-03T11:01:00Z"),), 0, "EVENTS!A:Z"),
+            ),
+        }
+    )
+    with pytest.raises(TransactionDataError):
+        writer.commit(changed)
+    assert client.batch_calls == 1
+
+
+def test_missing_part_of_successful_write_set_is_integrity_error():
+    client = FakeClient(drop_event=True)
+    with pytest.raises(TransactionIntegrityError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 1
+
+
+def test_wrong_header_schema_blocks_write_before_batch():
+    client = FakeClient()
+    client.tabs["EVENTS"][0] = ["wrong", "event_type", "event_timestamp"]
+    with pytest.raises(TransactionDataError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 0
+
+
+def test_definitive_api_rejection_is_not_retried():
+    client = FakeClient(fail_mode="forbidden")
+    with pytest.raises(TransactionRejected):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 1
+
+
+def test_lost_response_with_partial_readback_is_integrity_error_not_retry():
+    client = FakeClient(fail_mode="after", drop_event=True)
+    with pytest.raises(TransactionIntegrityError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 1
+
+
+def test_corrupt_existing_transaction_log_blocks_new_write():
+    client = FakeClient()
+    writer = make_writer(client)
+    writer.commit(make_plan())
+    client.tabs["TRANSACTIONS"][1][3] = "not-json"
+    next_plan = TransactionPlan(
+        manual_input_ids=(),
+        input_snapshot_hashes={},
+        event_ids=("event-2",),
+        schema_version="transaction-v1",
+        replay_version="replay-v1",
+        created_at_utc="2026-12-03T11:01:00Z",
+        appends=(
+            AppendRows(
+                tab_name="EVENTS",
+                rows=(("event-2", "FILL_EVENT", "2026-12-03T11:01:00Z"),),
+                key_column_index=0,
+                readback_range="EVENTS!A:Z",
+            ),
+        ),
+    )
+    with pytest.raises(TransactionDataError):
+        writer.commit(next_plan)
+    assert client.batch_calls == 1
+
+
+def test_update_range_must_match_updatecells_start_and_dimensions():
+    client = FakeClient()
+    plan = make_plan()
+    bad_update = UpdateCells(
+        tab_name="POSITIONS",
+        start_row_index=1,
+        start_column_index=0,
+        rows=(("position-1", "OPEN"),),
+        readback_range="POSITIONS!A3:B3",
+    )
+    invalid = TransactionPlan(
+        **{**plan.__dict__, "updates": (bad_update,)},
+    )
+    with pytest.raises(TransactionDataError):
+        make_writer(client).commit(invalid)
+    assert client.batch_calls == 0
+
+
+def test_append_data_without_atomic_marker_is_integrity_error():
+    client = FakeClient(fail_mode="after", drop_marker=True)
+    with pytest.raises(TransactionIntegrityError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 1
+
+
+def test_projection_only_transaction_is_rejected_without_append_record():
+    client = FakeClient()
+    plan = make_plan()
+    projection_only = TransactionPlan(
+        **{**plan.__dict__, "appends": ()},
+    )
+    with pytest.raises(TransactionDataError):
+        make_writer(client).commit(projection_only)
+    assert client.batch_calls == 0
+
+
+def test_event_append_ids_must_be_in_transaction_event_ids():
+    client = FakeClient()
+    plan = TransactionPlan(
+        **{**make_plan().__dict__, "event_ids": ("different-event",)},
+    )
+    with pytest.raises(TransactionDataError):
+        make_writer(client).commit(plan)
+    assert client.batch_calls == 0
