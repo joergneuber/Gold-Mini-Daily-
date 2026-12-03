@@ -94,3 +94,21 @@ Verification on the exact changed source files in the local working copy:
 - Apps Script/Python snapshot-hash parity: passed.
 
 The last observed GitHub Actions green run before these two follow-up commits was run 47160108130 (57 tests) on commit 861c6f302972bcf6b108cb615437e1f481c085d5. No GitHub Actions run was returned for the subsequent follow-up commits; the 58-test result above is therefore a local verification, not a claimed remote CI result.
+
+
+## D4.6 manual event ordering – 2026-12-03
+
+Added `multi_strategy/event_ordering.py` as a pure ordering primitive for `source=manual_entry` only:
+- primary: normalized UTC `event_timestamp`;
+- tie-break: normalized UTC `ingest_timestamp`;
+- final sort-only tie-break: SHA-256 over canonical `event_id` + redacted payload.
+- Broker `sequence_number` and `broker_order_id` are never consulted on the manual path.
+- The sort digest is not an event ID, fill ID or deduplication key. D3 remains authoritative.
+- Invalid timestamps, missing IDs/payloads, and non-manual sources fail closed.
+
+Latest local verification after this addition:
+- `python -m pytest -q -W error tests/test_multi_strategy_*.py`: 61 passed.
+- `python -m compileall -q multi_strategy tests`: passed.
+- Apps Script syntax and Python/Apps Script snapshot-hash parity: passed.
+
+This remains an ordering primitive only. It does not generate D3 IDs, deduplicate events, interpret fills, replay positions or calculate portfolio risk. Those steps remain gated by the unresolved instrument precision/units, exact D3 identity contract and first-fill snapshot versioning.
