@@ -11,7 +11,10 @@ import os
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets"
+ALLOWED_SHEETS_SCOPES = {
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive.file",
+}
 
 
 class SheetsConfigurationError(RuntimeError):
@@ -58,6 +61,9 @@ class SheetsClient:
         spreadsheet_id = os.environ.get("GOOGLE_SHEETS_SPREADSHEET_ID", "").strip()
         if not spreadsheet_id:
             raise SheetsConfigurationError("Missing required environment variable: GOOGLE_SHEETS_SPREADSHEET_ID")
+        scope = os.environ.get("GOOGLE_SHEETS_SCOPE", "").strip()
+        if scope not in ALLOWED_SHEETS_SCOPES:
+            raise SheetsConfigurationError("GOOGLE_SHEETS_SCOPE must be an explicitly selected supported Sheets scope")
 
         service_account_json = os.environ.get("GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON", "").strip()
         oauth_json = os.environ.get("GOOGLE_SHEETS_OAUTH_TOKEN_JSON", "").strip()
@@ -71,7 +77,7 @@ class SheetsClient:
                 data = _load_secret_json("GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON")
                 from google.oauth2.service_account import Credentials
 
-                credentials = Credentials.from_service_account_info(data, scopes=[SHEETS_SCOPE])
+                credentials = Credentials.from_service_account_info(data, scopes=[scope])
             else:
                 data = _load_secret_json("GOOGLE_SHEETS_OAUTH_TOKEN_JSON")
                 required = ("refresh_token", "token_uri", "client_id", "client_secret")
@@ -85,7 +91,7 @@ class SheetsClient:
                     token_uri=data["token_uri"],
                     client_id=data["client_id"],
                     client_secret=data["client_secret"],
-                    scopes=[SHEETS_SCOPE],
+                    scopes=[scope],
                 )
             from googleapiclient.discovery import build
 
@@ -108,7 +114,8 @@ class SheetsClient:
             raise SheetsApiError("metadata read", _status_code(exc), type(exc).__name__) from None
         if not isinstance(result, dict):
             raise SheetsApiError("metadata read", None, "InvalidResponse")
-        if result.get("spreadsheetId") != self.spreadsheet_id:
+        returned_id = result.get("spreadsheetId")
+        if returned_id != self.spreadsheet_id:
             raise SheetsApiError("metadata read", None, "SpreadsheetIdentityMismatch")
         return result
 

@@ -17,7 +17,19 @@ _SECRET_KEYS = {
 }
 
 
+def _reject_binary_floats(value: Any) -> None:
+    if isinstance(value, float):
+        raise TypeError("Binary floating-point values are not allowed in canonical state data")
+    if isinstance(value, Mapping):
+        for item in value.values():
+            _reject_binary_floats(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _reject_binary_floats(item)
+
+
 def canonical_json_bytes(value: Any) -> bytes:
+    _reject_binary_floats(value)
     return json.dumps(
         value,
         ensure_ascii=False,

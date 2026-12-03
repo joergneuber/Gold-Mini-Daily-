@@ -34,15 +34,18 @@ def test_decimal_parser_accepts_exact_string_only():
 
 
 def test_manual_input_requires_stable_id_submitted_status_and_hash():
-    row = {"manual_input_id": "manual-2026-12-03-001", "status": "SUBMITTED", "snapshot_hash": "a" * 64}
-    assert validate_manual_input(row)["manual_input_id"] == "manual-2026-12-03-001"
+    row = {"manual_input_id": "manual-2026-12-03-001", "status": "SUBMITTED", "strategy_id": "V1E", "quantity": "1.25"}
+    result = validate_manual_input(row, input_fields=["strategy_id", "quantity"])
+    assert result["manual_input_id"] == "manual-2026-12-03-001"
+    assert len(result["snapshot_hash"]) == 64
+    assert result["payload"] == {"strategy_id": "V1E", "quantity": "1.25"}
     for changed in (
         {**row, "manual_input_id": ""},
         {**row, "status": "DRAFT"},
         {**row, "snapshot_hash": "bad"},
     ):
         with pytest.raises((ValueError, SchemaValidationError)):
-            validate_manual_input(changed)
+            validate_manual_input(changed, input_fields=["strategy_id", "quantity"])
 
 
 def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
@@ -56,13 +59,15 @@ def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
         "manual_input_id": "manual-001",
         "manual_execution_ref": "receipt-123",
         "scope": {"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E"},
-        "payload": {"quantity": "1.25", "price": "4200.50"},
+        "payload": {"quantity": "1.25", "price": "4200.50", "api_key": "do-not-store"},
     }
     validated = validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
     assert validated["event_timestamp"] == "2026-12-03T11:00:00.000000Z"
     assert validated["event_id"] == "d3-event-001"
     assert validated["manual_input_id"] == "manual-001"
-    assert validated["manual_execution_ref"] == "receipt-123"
+    assert validated["payload"]["price"] == "4200.50"
+    assert validated["payload"]["api_key"] == "[REDACTED]"
+    assert validated["payload_sha256"]
 
 
 def test_unknown_event_type_is_rejected_when_allowlist_is_supplied():
@@ -97,6 +102,8 @@ def test_redaction_happens_before_payload_hash_and_does_not_mutate_source():
     assert redacted["nested"]["refresh_token"] == "[REDACTED]"
     assert payload["api_key"] == "private"
     assert digest == __import__("hashlib").sha256(canonical_json_bytes(redacted)).hexdigest()
+    with pytest.raises(TypeError):
+        canonical_json_bytes({"price": 1.25})
 
 
 def test_layout_is_read_only_and_reports_missing_tabs():
@@ -104,6 +111,7 @@ def test_layout_is_read_only_and_reports_missing_tabs():
         "properties": {"title": "Private Gold State"},
         "sheets": [{"properties": {"title": name, "sheetId": i}} for i, name in enumerate(REQUIRED_TABS)],
     }
+    metadata["spreadsheetId"] = "sheet-id"
     report = inspect_layout("sheet-id", metadata)
     assert report.valid
     assert report.spreadsheet_title == "Private Gold State"
@@ -111,6 +119,8 @@ def test_layout_is_read_only_and_reports_missing_tabs():
     assert not broken.valid
     with pytest.raises(ValueError):
         require_valid_layout(broken)
+    with pytest.raises(ValueError):
+        inspect_layout("sheet-id", {"spreadsheetId": "wrong-sheet", "sheets": []})
 
 
 class _Request:

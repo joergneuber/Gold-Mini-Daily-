@@ -10,7 +10,11 @@ from decimal import Decimal, InvalidOperation
 import re
 from typing import Any, Iterable, Mapping
 
-from .identifiers import require_event_id, require_stable_manual_input_id
+from .identifiers import (
+    redacted_payload_and_hash,
+    require_event_id,
+    require_stable_manual_input_id,
+)
 
 REQUIRED_EVENT_FIELDS = (
     "schema_version",
@@ -55,21 +59,38 @@ def parse_decimal_string(value: Any, field_name: str) -> Decimal:
     return result
 
 
-def validate_manual_input(row: Mapping[str, Any]) -> dict[str, Any]:
+def validate_manual_input(
+    row: Mapping[str, Any],
+    *,
+    input_fields: Iterable[str],
+) -> dict[str, Any]:
+    """Validate a submitted row and fingerprint its exact user-input snapshot.
+
+    The field list must come from the versioned MANUAL_INPUT header schema;
+    this function does not guess which columns are booking-relevant.
+    """
     if not isinstance(row, Mapping):
         raise SchemaValidationError("manual input must be an object")
     manual_input_id = require_stable_manual_input_id(row.get("manual_input_id"))
-    status = row.get("status")
-    if status != "SUBMITTED":
+    if row.get("status") != "SUBMITTED":
         raise SchemaValidationError("only MANUAL_INPUT rows with status SUBMITTED may be processed")
-    snapshot_hash = row.get("snapshot_hash")
-    if not isinstance(snapshot_hash, str) or len(snapshot_hash) != 64:
-        raise SchemaValidationError("submitted input requires a SHA-256 snapshot_hash")
-    try:
-        int(snapshot_hash, 16)
-    except ValueError as exc:
-        raise SchemaValidationError("snapshot_hash must be a SHA-256 hex digest") from exc
-    return {"manual_input_id": manual_input_id, "snapshot_hash": snapshot_hash.lower()}
+    fields = tuple(input_fields)
+    if not fields or any(not isinstance(field, str) or not field for field in fields):
+        raise SchemaValidationError("a non-empty versioned input_fields list is required")
+    missing = [field for field in fields if field not in row]
+    if missing:
+        raise SchemaValidationError("manual input is missing schema fields: " + ", ".join(missing))
+    payload = {field: row[field] for field in fields}
+    redacted_payload, snapshot_hash = redacted_payload_and_hash(payload)
+    supplied_hash = row.get("snapshot_hash")
+    if supplied_hash not in (None, ""):
+        if not isinstance(supplied_hash, str) or supplied_hash.casefold() != snapshot_hash:
+            raise SchemaValidationError("manual input snapshot_hash does not match the submitted input snapshot")
+    return {
+        "manual_input_id": manual_input_id,
+        "snapshot_hash": snapshot_hash,
+        "payload": redacted_payload,
+    }
 
 
 def validate_event_envelope(
@@ -102,6 +123,7 @@ def validate_event_envelope(
     event_id = require_event_id(event["event_id"])
     event_timestamp = parse_explicit_timestamp(event["event_timestamp"], "event_timestamp")
     ingest_timestamp = parse_explicit_timestamp(event["ingest_timestamp"], "ingest_timestamp")
+    redacted_payload, payload_sha256 = redacted_payload_and_hash(payload)
     manual_input_id = event.get("manual_input_id")
     if source == "manual_entry":
         manual_input_id = require_stable_manual_input_id(manual_input_id)
@@ -117,5 +139,6 @@ def validate_event_envelope(
         "source": source.strip(),
         "manual_input_id": manual_input_id,
         "scope": dict(scope),
-        "payload": dict(payload),
+        "payload": redacted_payload,
+        "payload_sha256": payload_sha256,
     }
