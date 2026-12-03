@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from multi_strategy.identifiers import (
+    canonical_json_bytes,
+    redacted_payload_and_hash,
+    stable_transaction_id,
+)
+from multi_strategy.schemas import (
+    SchemaValidationError,
+    parse_decimal_string,
+    parse_explicit_timestamp,
+    validate_event_envelope,
+    validate_manual_input,
+)
+from multi_strategy.sheets_client import SheetsApiError, SheetsClient
+from multi_strategy.sheets_layout import REQUIRED_TABS, inspect_layout, require_valid_layout
+
+
+def test_timestamp_requires_timezone_and_normalizes_to_utc():
+    assert parse_explicit_timestamp("2026-12-03T12:00:00+01:00", "event_timestamp") == "2026-12-03T11:00:00.000000Z"
+    with pytest.raises(SchemaValidationError):
+        parse_explicit_timestamp("2026-12-03T12:00:00", "event_timestamp")
+
+
+def test_decimal_parser_accepts_exact_string_only():
+    assert parse_decimal_string("123.4500", "price") == Decimal("123.4500")
+    for value in (123.45, "NaN", "Infinity", "-Infinity", "not-a-number"):
+        with pytest.raises(SchemaValidationError):
+            parse_decimal_string(value, "price")
+
+
+def test_manual_input_requires_stable_id_submitted_status_and_hash():
+    row = {"manual_input_id": "manual-2026-12-03-001", "status": "SUBMITTED", "snapshot_hash": "a" * 64}
+    assert validate_manual_input(row)["manual_input_id"] == "manual-2026-12-03-001"
+    for changed in (
+        {**row, "manual_input_id": ""},
+        {**row, "status": "DRAFT"},
+        {**row, "snapshot_hash": "bad"},
+    ):
+        with pytest.raises((ValueError, SchemaValidationError)):
+            validate_manual_input(changed)
+
+
+def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
+    event = {
+        "schema_version": "event-v1",
+        "event_id": "d3-event-001",
+        "event_type": "FILL_EVENT",
+        "event_timestamp": "2026-12-03T12:00:00+01:00",
+        "ingest_timestamp": "2026-12-03T11:05:00Z",
+        "source": "manual_entry",
+        "manual_input_id": "manual-001",
+        "manual_execution_ref": "receipt-123",
+        "scope": {"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E"},
+        "payload": {"quantity": "1.25", "price": "4200.50"},
+    }
+    validated = validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
+    assert validated["event_timestamp"] == "2026-12-03T11:00:00.000000Z"
+    assert validated["event_id"] == "d3-event-001"
+    assert validated["manual_input_id"] == "manual-001"
+    assert validated["manual_execution_ref"] == "receipt-123"
+
+
+def test_unknown_event_type_is_rejected_when_allowlist_is_supplied():
+    event = {
+        "schema_version": "event-v1", "event_id": "e1", "event_type": "UNKNOWN",
+        "event_timestamp": "2026-12-03T11:00:00Z", "ingest_timestamp": "2026-12-03T11:01:00Z",
+        "source": "manual_entry", "manual_input_id": "m1", "scope": {"instrument_id": "GOLD"},
+        "payload": {},
+    }
+    with pytest.raises(SchemaValidationError):
+        validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
+
+
+def test_transaction_id_is_stable_and_sensitive_to_write_set():
+    args = dict(
+        manual_input_ids=["m2", "m1", "m1"],
+        event_ids=["e2", "e1"],
+        write_set_hash="b" * 64,
+        schema_version="tx-v1",
+    )
+    first = stable_transaction_id(**args)
+    second = stable_transaction_id(**{**args, "manual_input_ids": ["m1", "m2"]})
+    assert first == second
+    assert first.startswith("tx_")
+    assert first != stable_transaction_id(**{**args, "write_set_hash": "c" * 64})
+
+
+def test_redaction_happens_before_payload_hash_and_does_not_mutate_source():
+    payload = {"amount": "10.00", "api_key": "private", "nested": {"refresh_token": "secret"}}
+    redacted, digest = redacted_payload_and_hash(payload)
+    assert redacted["api_key"] == "[REDACTED]"
+    assert redacted["nested"]["refresh_token"] == "[REDACTED]"
+    assert payload["api_key"] == "private"
+    assert digest == __import__("hashlib").sha256(canonical_json_bytes(redacted)).hexdigest()
+
+
+def test_layout_is_read_only_and_reports_missing_tabs():
+    metadata = {
+        "properties": {"title": "Private Gold State"},
+        "sheets": [{"properties": {"title": name, "sheetId": i}} for i, name in enumerate(REQUIRED_TABS)],
+    }
+    report = inspect_layout("sheet-id", metadata)
+    assert report.valid
+    assert report.spreadsheet_title == "Private Gold State"
+    broken = inspect_layout("sheet-id", {"sheets": [{"properties": {"title": "EVENTS"}}]})
+    assert not broken.valid
+    with pytest.raises(ValueError):
+        require_valid_layout(broken)
+
+
+class _Request:
+    def __init__(self, value=None, error=None):
+        self.value = value
+        self.error = error
+
+    def execute(self):
+        if self.error:
+            raise self.error
+        return self.value
+
+
+class _Values:
+    def get(self, **kwargs):
+        return _Request({"values": [["header"], ["value"]]})
+
+
+class _Spreadsheets:
+    def get(self, **kwargs):
+        return _Request({"spreadsheetId": kwargs["spreadsheetId"], "sheets": []})
+
+    def values(self):
+        return _Values()
+
+    def batchUpdate(self, **kwargs):
+        return _Request({"replies": [{}]})
+
+
+class _Service:
+    def spreadsheets(self):
+        return _Spreadsheets()
+
+
+def test_sheets_client_uses_only_metadata_read_values_and_atomic_batch():
+    client = SheetsClient(_Service(), "sheet-id")
+    assert client.get_metadata()["spreadsheetId"] == "sheet-id"
+    assert client.read_values("EVENTS!A:K") == [["header"], ["value"]]
+    assert client.batch_update([{"appendCells": {"sheetId": 1, "rows": []}}]) == {"replies": [{}]}
+    with pytest.raises(ValueError):
+        client.batch_update([])
+
+
+def test_sheets_api_error_does_not_expose_original_message():
+    class SecretException(Exception):
+        pass
+
+    class BrokenSpreadsheets:
+        def get(self, **kwargs):
+            return _Request(error=SecretException("private cell value and access token"))
+
+    class BrokenService:
+        def spreadsheets(self):
+            return BrokenSpreadsheets()
+
+    with pytest.raises(SheetsApiError) as caught:
+        SheetsClient(BrokenService(), "sheet-id").get_metadata()
+    assert "private cell value" not in str(caught.value)
+    assert "access token" not in str(caught.value)

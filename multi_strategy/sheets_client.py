@@ -1,0 +1,146 @@
+"""Minimal Google Sheets v4 client with redacted failures.
+
+The module never logs credentials, spreadsheet contents, request bodies, or
+Google API response payloads. It exposes batchUpdate, not values.append, so
+state writers cannot accidentally bypass the transaction boundary.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
+
+SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets"
+
+
+class SheetsConfigurationError(RuntimeError):
+    """Missing or invalid local configuration; contains no secret values."""
+
+
+class SheetsApiError(RuntimeError):
+    """Sanitized API failure; never includes the original exception text."""
+
+    def __init__(self, operation: str, status_code: int | None, error_type: str):
+        self.operation = operation
+        self.status_code = status_code
+        self.error_type = error_type
+        suffix = f" (HTTP {status_code})" if status_code is not None else ""
+        super().__init__(f"Google Sheets {operation} failed{suffix}: {error_type}")
+
+
+def _status_code(exc: Exception) -> int | None:
+    response = getattr(exc, "resp", None)
+    status = getattr(response, "status", None)
+    return status if isinstance(status, int) else None
+
+
+def _load_secret_json(env_name: str) -> dict[str, Any]:
+    raw = os.environ.get(env_name, "").strip()
+    if not raw:
+        raise SheetsConfigurationError(f"Missing required environment variable: {env_name}")
+    try:
+        value = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        raise SheetsConfigurationError(f"Invalid JSON in {env_name}") from None
+    if not isinstance(value, dict):
+        raise SheetsConfigurationError(f"{env_name} must contain a JSON object")
+    return value
+
+
+@dataclass
+class SheetsClient:
+    service: Any
+    spreadsheet_id: str
+
+    @classmethod
+    def from_environment(cls) -> "SheetsClient":
+        spreadsheet_id = os.environ.get("GOOGLE_SHEETS_SPREADSHEET_ID", "").strip()
+        if not spreadsheet_id:
+            raise SheetsConfigurationError("Missing required environment variable: GOOGLE_SHEETS_SPREADSHEET_ID")
+
+        service_account_json = os.environ.get("GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON", "").strip()
+        oauth_json = os.environ.get("GOOGLE_SHEETS_OAUTH_TOKEN_JSON", "").strip()
+        if bool(service_account_json) == bool(oauth_json):
+            raise SheetsConfigurationError(
+                "Set exactly one of GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON or GOOGLE_SHEETS_OAUTH_TOKEN_JSON"
+            )
+
+        try:
+            if service_account_json:
+                data = _load_secret_json("GOOGLE_SHEETS_SERVICE_ACCOUNT_JSON")
+                from google.oauth2.service_account import Credentials
+
+                credentials = Credentials.from_service_account_info(data, scopes=[SHEETS_SCOPE])
+            else:
+                data = _load_secret_json("GOOGLE_SHEETS_OAUTH_TOKEN_JSON")
+                required = ("refresh_token", "token_uri", "client_id", "client_secret")
+                if any(not isinstance(data.get(key), str) or not data[key] for key in required):
+                    raise SheetsConfigurationError("OAuth token JSON is missing required fields")
+                from google.oauth2.credentials import Credentials
+
+                credentials = Credentials(
+                    token=None,
+                    refresh_token=data["refresh_token"],
+                    token_uri=data["token_uri"],
+                    client_id=data["client_id"],
+                    client_secret=data["client_secret"],
+                    scopes=[SHEETS_SCOPE],
+                )
+            from googleapiclient.discovery import build
+
+            service = build("sheets", "v4", credentials=credentials, cache_discovery=False)
+        except SheetsConfigurationError:
+            raise
+        except Exception as exc:
+            raise SheetsConfigurationError(
+                f"Unable to initialize Google Sheets authentication ({type(exc).__name__})"
+            ) from None
+        return cls(service=service, spreadsheet_id=spreadsheet_id)
+
+    def get_metadata(self) -> dict[str, Any]:
+        try:
+            result = self.service.spreadsheets().get(
+                spreadsheetId=self.spreadsheet_id,
+                fields="spreadsheetId,properties(title),sheets(properties(sheetId,title,index,gridProperties(rowCount,columnCount)))",
+            ).execute()
+        except Exception as exc:
+            raise SheetsApiError("metadata read", _status_code(exc), type(exc).__name__) from None
+        if not isinstance(result, dict):
+            raise SheetsApiError("metadata read", None, "InvalidResponse")
+        if result.get("spreadsheetId") != self.spreadsheet_id:
+            raise SheetsApiError("metadata read", None, "SpreadsheetIdentityMismatch")
+        return result
+
+    def read_values(self, range_a1: str) -> list[list[Any]]:
+        if not isinstance(range_a1, str) or not range_a1.strip():
+            raise ValueError("A non-empty A1 range is required")
+        try:
+            result = self.service.spreadsheets().values().get(
+                spreadsheetId=self.spreadsheet_id,
+                range=range_a1,
+                valueRenderOption="UNFORMATTED_VALUE",
+                dateTimeRenderOption="SERIAL_NUMBER",
+            ).execute()
+        except Exception as exc:
+            raise SheetsApiError("values read", _status_code(exc), type(exc).__name__) from None
+        if not isinstance(result, dict):
+            raise SheetsApiError("values read", None, "InvalidResponse")
+        values = result.get("values", [])
+        if not isinstance(values, list):
+            raise SheetsApiError("values read", None, "InvalidResponse")
+        return values
+
+    def batch_update(self, requests: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        if not requests:
+            raise ValueError("An empty Sheets batch is not allowed")
+        try:
+            result = self.service.spreadsheets().batchUpdate(
+                spreadsheetId=self.spreadsheet_id,
+                body={"requests": list(requests), "includeSpreadsheetInResponse": False},
+            ).execute()
+        except Exception as exc:
+            raise SheetsApiError("atomic batch update", _status_code(exc), type(exc).__name__) from None
+        if not isinstance(result, dict):
+            raise SheetsApiError("atomic batch update", None, "InvalidResponse")
+        return result

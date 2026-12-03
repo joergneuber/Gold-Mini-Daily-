@@ -1,0 +1,121 @@
+"""Structural validators for manual inputs and D4 event envelopes.
+
+Instrument-specific numeric scales, event enums, and D3 event-ID derivation
+remain intentionally unresolved until the project source model is reconciled.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import re
+from typing import Any, Iterable, Mapping
+
+from .identifiers import require_event_id, require_stable_manual_input_id
+
+REQUIRED_EVENT_FIELDS = (
+    "schema_version",
+    "event_id",
+    "event_type",
+    "event_timestamp",
+    "ingest_timestamp",
+    "source",
+    "scope",
+    "payload",
+)
+
+
+class SchemaValidationError(ValueError):
+    pass
+
+
+def parse_explicit_timestamp(value: Any, field_name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise SchemaValidationError(f"{field_name} must be a timestamp string with an explicit timezone")
+    raw = value.strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})", raw):
+        raise SchemaValidationError(f"{field_name} must use RFC-3339 with an explicit timezone")
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise SchemaValidationError(f"{field_name} is not a valid ISO-8601 timestamp") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise SchemaValidationError(f"{field_name} must include an explicit timezone")
+    return parsed.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def parse_decimal_string(value: Any, field_name: str) -> Decimal:
+    if not isinstance(value, str) or not value.strip():
+        raise SchemaValidationError(f"{field_name} must be supplied as an exact decimal string")
+    try:
+        result = Decimal(value.strip())
+    except InvalidOperation as exc:
+        raise SchemaValidationError(f"{field_name} is not a valid decimal string") from exc
+    if not result.is_finite():
+        raise SchemaValidationError(f"{field_name} must be finite")
+    return result
+
+
+def validate_manual_input(row: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(row, Mapping):
+        raise SchemaValidationError("manual input must be an object")
+    manual_input_id = require_stable_manual_input_id(row.get("manual_input_id"))
+    status = row.get("status")
+    if status != "SUBMITTED":
+        raise SchemaValidationError("only MANUAL_INPUT rows with status SUBMITTED may be processed")
+    snapshot_hash = row.get("snapshot_hash")
+    if not isinstance(snapshot_hash, str) or len(snapshot_hash) != 64:
+        raise SchemaValidationError("submitted input requires a SHA-256 snapshot_hash")
+    try:
+        int(snapshot_hash, 16)
+    except ValueError as exc:
+        raise SchemaValidationError("snapshot_hash must be a SHA-256 hex digest") from exc
+    return {"manual_input_id": manual_input_id, "snapshot_hash": snapshot_hash.lower()}
+
+
+def validate_event_envelope(
+    event: Mapping[str, Any],
+    *,
+    supported_event_types: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    if not isinstance(event, Mapping):
+        raise SchemaValidationError("event must be an object")
+    missing = [field for field in REQUIRED_EVENT_FIELDS if field not in event]
+    if missing:
+        raise SchemaValidationError("event is missing required fields: " + ", ".join(missing))
+    schema_version = event["schema_version"]
+    event_type = event["event_type"]
+    source = event["source"]
+    if not isinstance(schema_version, str) or not schema_version.strip():
+        raise SchemaValidationError("schema_version must be non-empty")
+    if not isinstance(event_type, str) or not event_type.strip():
+        raise SchemaValidationError("event_type must be non-empty")
+    if supported_event_types is not None and event_type not in set(supported_event_types):
+        raise SchemaValidationError("event_type is not supported by this schema version")
+    if not isinstance(source, str) or not source.strip():
+        raise SchemaValidationError("source must be non-empty")
+    scope = event["scope"]
+    payload = event["payload"]
+    if not isinstance(scope, Mapping) or not scope:
+        raise SchemaValidationError("scope must be a non-empty object")
+    if not isinstance(payload, Mapping):
+        raise SchemaValidationError("payload must be an object")
+    event_id = require_event_id(event["event_id"])
+    event_timestamp = parse_explicit_timestamp(event["event_timestamp"], "event_timestamp")
+    ingest_timestamp = parse_explicit_timestamp(event["ingest_timestamp"], "ingest_timestamp")
+    manual_input_id = event.get("manual_input_id")
+    if source == "manual_entry":
+        manual_input_id = require_stable_manual_input_id(manual_input_id)
+    elif manual_input_id is not None:
+        manual_input_id = require_stable_manual_input_id(manual_input_id)
+    return {
+        **dict(event),
+        "schema_version": schema_version.strip(),
+        "event_id": event_id,
+        "event_type": event_type.strip(),
+        "event_timestamp": event_timestamp,
+        "ingest_timestamp": ingest_timestamp,
+        "source": source.strip(),
+        "manual_input_id": manual_input_id,
+        "scope": dict(scope),
+        "payload": dict(payload),
+    }
