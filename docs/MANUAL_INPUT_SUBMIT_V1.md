@@ -25,3 +25,8 @@ Status: Apps Script draft on multi-strategy; not deployed to a live spreadsheet.
 - All business input cells must be plain text. Numeric/date cell values and formulas are rejected to prevent locale and binary-float precision drift.
 - The actual business field list, instrument ID, strategy enums, decimal scales and manual_input_id format are not yet finalized.
 - Apps Script syntax and cross-language snapshot hashing are locally checked; Google Apps Script runtime and live-sheet behavior are not yet tested.
+
+
+## Cross-language verification
+
+The branch CI runs the Apps Script helper in a Node VM with a stubbed Apps Script digest service and verifies that the generated sorted snapshot and SHA-256 match the Python canonical JSON fixture, including a non-ASCII text value. This is a parity test of the current draft algorithm, not approval of the still-open manual_input_id/status contract.
