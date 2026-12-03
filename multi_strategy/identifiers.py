@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timezone
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -60,6 +61,7 @@ def manual_event_id(
     schema_version: str,
     manual_input_id: str,
     event_type: str,
+    event_timestamp: str,
     event_ordinal: int,
     scope: Mapping[str, Any],
     payload: Mapping[str, Any],
@@ -76,6 +78,15 @@ def manual_event_id(
     manual_id = require_stable_manual_input_id(manual_input_id)
     if not isinstance(event_type, str) or not event_type.strip():
         raise ValueError("event_type must be non-empty")
+    if not isinstance(event_timestamp, str) or not event_timestamp.strip():
+        raise ValueError("event_timestamp must be an explicit timezone-aware timestamp")
+    try:
+        parsed_timestamp = datetime.fromisoformat(event_timestamp.strip().replace("Z", "+00:00"))
+        if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() is None:
+            raise ValueError
+        normalized_timestamp = parsed_timestamp.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("event_timestamp must be an explicit timezone-aware timestamp") from None
     if isinstance(event_ordinal, bool) or not isinstance(event_ordinal, int) or event_ordinal < 0:
         raise ValueError("event_ordinal must be a non-negative integer")
     if not isinstance(scope, Mapping) or not scope:
@@ -90,6 +101,7 @@ def manual_event_id(
         "source": "manual_entry",
         "manual_input_id": manual_id,
         "event_type": event_type.strip(),
+        "event_timestamp": normalized_timestamp,
         "event_ordinal": event_ordinal,
         "scope_sha256": scope_hash,
         "payload_sha256": payload_hash,
