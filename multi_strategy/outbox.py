@@ -249,6 +249,14 @@ def derive_outbox_status(receipts: list[DeliveryReceipt]) -> str | None:
     if not receipts:
         return None
     validated = [validate_delivery_receipt(receipt) for receipt in receipts]
+    expected_message_id = validated[0].outbox_message_id
+    expected_recipient_id = validated[0].recipient_id
+    if any(
+        item.outbox_message_id != expected_message_id
+        or item.recipient_id != expected_recipient_id
+        for item in validated[1:]
+    ):
+        raise OutboxValidationError("delivery receipts must belong to one message and recipient")
     if any(receipt.status == "SENT" for receipt in validated):
         return "SENT"
     if all(receipt.status == "SKIPPED_DUPLICATE" for receipt in validated):
