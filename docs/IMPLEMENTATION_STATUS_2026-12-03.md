@@ -66,3 +66,11 @@ No rule was bypassed and main was not changed. The bridge remains dormant until 
 ## Future cutover
 
 main remains the production/default branch for now. It is not to be removed or replaced until Multi-Strategy has passed functional, recovery, regression, data-quality and operational validation and the cutover receives explicit approval.
+
+## Pre-existing branch-only workflow differences
+
+The initial comparison of main against multi-strategy shows two workflow-only differences that predate this implementation work:
+- gold_trade_alerts.yml adds an if guard restricting that workflow to refs/heads/main.
+- mini_daily_gold.yml adds the same main-only guard to the run job.
+
+These two files were already different when this work began and were not edited during this implementation. Their corresponding files on main remain unchanged. The new Sheets worker is a separate workflow file.
