@@ -69,31 +69,52 @@ def build_quarantine_record(
 def is_proven_quarantine_duplicate(
     existing: Mapping[str, Any], incoming: Mapping[str, Any]
 ) -> bool:
-    """True only for same source + redacted payload hash + stable input identity.
+    """True only when source, schema, error, scope, payload and input identity match.
 
     Without a stable manual_input_id, matching payloads are not enough: both
     records must remain append-only and must not be auto-labelled duplicates.
-    manual_execution_ref is deliberately not treated as globally unique.
+    manual_execution_ref is deliberately not treated as globally unique. A
+    changed schema, error classification or scope is a distinct quarantine
+    outcome even when the submitted payload and manual_input_id are unchanged.
     """
     if not isinstance(existing, Mapping) or not isinstance(incoming, Mapping):
         raise QuarantineValidationError("quarantine records must be objects")
 
-    def identity_parts(record: Mapping[str, Any]) -> tuple[str, str, str] | None:
+    def identity_parts(record: Mapping[str, Any]) -> tuple[str, str, str, str, str, str] | None:
         source = record.get("source")
+        schema_version = record.get("schema_version")
+        error_code = record.get("error_code")
         manual_id = record.get("manual_input_id")
         payload = record.get("payload")
-        if not isinstance(source, str) or not source.strip() or not manual_id:
+        scope = record.get("scope")
+        if (
+            not isinstance(source, str) or not source.strip()
+            or not isinstance(schema_version, str) or not schema_version.strip()
+            or not isinstance(error_code, str) or not error_code.strip()
+            or not manual_id
+        ):
             return None
         if not isinstance(payload, Mapping):
+            return None
+        if scope is not None and not isinstance(scope, Mapping):
             return None
         try:
             stable_id = require_stable_manual_input_id(manual_id)
             redacted, digest = redacted_payload_and_hash(payload)
+            if scope is None:
+                scope_digest = "NO_SCOPE"
+            else:
+                clean_scope, scope_digest = redacted_payload_and_hash(scope)
         except (TypeError, ValueError):
             return None
         if redacted != dict(payload) or digest != record.get("payload_sha256"):
             return None
-        return source.strip(), digest, stable_id
+        if scope is not None and clean_scope != dict(scope):
+            return None
+        return (
+            source.strip(), schema_version.strip(), error_code.strip(),
+            scope_digest, digest, stable_id,
+        )
 
     left = identity_parts(existing)
     right = identity_parts(incoming)
