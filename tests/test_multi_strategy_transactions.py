@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import json
+
 import pytest
+
+from multi_strategy.identifiers import redacted_payload_and_hash
 
 from multi_strategy.sheets_client import SheetsApiError
 from multi_strategy.transaction import (
     AppendRows,
+    ManualInputStatusUpdate,
     TransactionDataError,
     TransactionIntegrityError,
     TransactionOutcomeUnknown,
@@ -15,14 +20,20 @@ from multi_strategy.transaction import (
     UpdateCells,
 )
 
+MANUAL_INPUT_HASH = redacted_payload_and_hash({"strategy_id": "V1E", "quantity": "1.25"})[1]
+
 
 class FakeClient:
     def __init__(self, *, duplicate_event=False, fail_mode=None, drop_event=False, drop_marker=False):
-        self.sheet_ids = {"EVENTS": 1, "POSITIONS": 2, "TRANSACTIONS": 3}
+        self.sheet_ids = {"EVENTS": 1, "POSITIONS": 2, "TRANSACTIONS": 3, "MANUAL_INPUT": 4}
         self.tabs = {
             "EVENTS": [["event_id", "event_type", "event_timestamp"]],
             "TRANSACTIONS": [list(TRANSACTION_HEADERS)],
             "POSITIONS": [["position_id", "status"]],
+            "MANUAL_INPUT": [
+                ["strategy_id", "quantity", "manual_input_id", "snapshot_hash", "submitted_at_utc", "status"],
+                ["V1E", "1.25", "manual-1", MANUAL_INPUT_HASH, "2026-12-03T11:00:00Z", "SUBMITTED"],
+            ],
         }
         if duplicate_event:
             self.tabs["EVENTS"].append(["event-1", "FILL_EVENT", "2026-12-03T11:00:00Z"])
@@ -38,6 +49,10 @@ class FakeClient:
             return self.tabs[tab_name][:1]
         if range_a1 == "EVENTS!A:Z":
             return self.tabs["EVENTS"]
+        if range_a1 == "MANUAL_INPUT!A2:F2":
+            return [self.tabs["MANUAL_INPUT"][1]]
+        if range_a1 == "MANUAL_INPUT!F2:F2":
+            return [[self.tabs["MANUAL_INPUT"][1][5]]]
         if range_a1 == "TRANSACTIONS!A:K":
             return self.tabs["TRANSACTIONS"]
         return self.ranges.get(range_a1, [])
@@ -69,7 +84,10 @@ class FakeClient:
                 body = request["updateCells"]
                 tab_name = next(name for name, sheet_id in self.sheet_ids.items() if sheet_id == body["start"]["sheetId"])
                 rows = self._decode_rows(body["rows"])
-                self.ranges[f"{tab_name}!A2:B2"] = rows
+                if tab_name == "MANUAL_INPUT":
+                    self.tabs["MANUAL_INPUT"][body["start"]["rowIndex"]][body["start"]["columnIndex"]] = rows[0][0]
+                else:
+                    self.ranges[f"{tab_name}!A2:B2"] = rows
         if self.fail_mode == "after":
             raise SheetsApiError("atomic batch update", None, "Timeout")
         return {"replies": [{} for _ in requests]}
@@ -78,7 +96,7 @@ class FakeClient:
 def make_plan():
     return TransactionPlan(
         manual_input_ids=("manual-1",),
-        input_snapshot_hashes={"manual-1": "a" * 64},
+        input_snapshot_hashes={"manual-1": MANUAL_INPUT_HASH},
         event_ids=("event-1",),
         schema_version="transaction-v1",
         replay_version="replay-v1",
@@ -100,14 +118,25 @@ def make_plan():
                 readback_range="POSITIONS!A2:B2",
             ),
         ),
+        manual_input_status_updates=(
+            ManualInputStatusUpdate(
+                manual_input_id="manual-1", snapshot_hash=MANUAL_INPUT_HASH, row_index=1,
+                input_snapshot_range="MANUAL_INPUT!A2:F2", status_range="MANUAL_INPUT!F2:F2",
+                new_status="PROCESSED",
+            ),
+        ),
     )
 
 
 def make_writer(client):
     return TransactionWriter(
         client,
-        {"EVENTS": 1, "POSITIONS": 2, "TRANSACTIONS": 3},
-        {"EVENTS": ("event_id", "event_type", "event_timestamp"), "POSITIONS": ("position_id", "status")},
+        {"EVENTS": 1, "POSITIONS": 2, "TRANSACTIONS": 3, "MANUAL_INPUT": 4},
+        {
+            "EVENTS": ("event_id", "event_type", "event_timestamp"),
+            "POSITIONS": ("position_id", "status"),
+            "MANUAL_INPUT": ("strategy_id", "quantity", "manual_input_id", "snapshot_hash", "submitted_at_utc", "status"),
+        },
     )
 
 
@@ -120,7 +149,9 @@ def test_commit_publishes_event_projection_and_marker_in_one_batch():
     assert client.tabs["EVENTS"][1][0] == "event-1"
     assert client.tabs["TRANSACTIONS"][1][1] == result.transaction_id
     assert client.tabs["TRANSACTIONS"][1][2] == "PREPARED"
+    assert "MANUAL_INPUT" in json.loads(client.tabs["TRANSACTIONS"][1][6])
     assert client.ranges["POSITIONS!A2:B2"] == [["position-1", "OPEN"]]
+    assert client.tabs["MANUAL_INPUT"][1][5] == "PROCESSED"
 
 
 def test_repeated_same_transaction_is_idempotent_and_does_not_write_again():
@@ -271,3 +302,26 @@ def test_event_append_ids_must_be_in_transaction_event_ids():
     with pytest.raises(TransactionDataError):
         make_writer(client).commit(plan)
     assert client.batch_calls == 0
+
+
+def test_manual_input_snapshot_mismatch_blocks_before_batch():
+    client = FakeClient()
+    client.tabs["MANUAL_INPUT"][1][1] = "1.50"
+    with pytest.raises(TransactionDataError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 0
+
+
+def test_manual_input_must_be_submitted_before_transaction():
+    client = FakeClient()
+    client.tabs["MANUAL_INPUT"][1][5] = "DRAFT"
+    with pytest.raises(TransactionDataError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 0
+
+
+def test_manual_input_status_update_without_marker_is_integrity_error():
+    client = FakeClient(fail_mode="after", drop_event=True, drop_marker=True)
+    with pytest.raises(TransactionIntegrityError):
+        make_writer(client).commit(make_plan())
+    assert client.batch_calls == 1

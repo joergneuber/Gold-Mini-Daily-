@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from .identifiers import canonical_json_bytes, require_event_id, require_stable_manual_input_id
-from .schemas import parse_explicit_timestamp
+from .schemas import SchemaValidationError, manual_input_fields_from_headers, parse_explicit_timestamp, validate_manual_input
 from .sheets_client import SheetsApiError
 
 TRANSACTION_TAB = "TRANSACTIONS"
@@ -61,6 +61,16 @@ class UpdateCells:
 
 
 @dataclass(frozen=True)
+class ManualInputStatusUpdate:
+    manual_input_id: str
+    snapshot_hash: str
+    row_index: int
+    input_snapshot_range: str
+    status_range: str
+    new_status: str
+
+
+@dataclass(frozen=True)
 class TransactionPlan:
     manual_input_ids: tuple[str, ...]
     input_snapshot_hashes: Mapping[str, str]
@@ -70,6 +80,7 @@ class TransactionPlan:
     created_at_utc: str
     appends: tuple[AppendRows, ...] = ()
     updates: tuple[UpdateCells, ...] = ()
+    manual_input_status_updates: tuple[ManualInputStatusUpdate, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -147,30 +158,56 @@ class TransactionWriter:
     """Single-writer publisher; caller must enforce repo-wide Actions concurrency."""
 
     def __init__(self, client: Any, sheet_ids: Mapping[str, int], expected_headers: Mapping[str, Sequence[str]]):
+        if not isinstance(sheet_ids, Mapping) or not isinstance(expected_headers, Mapping):
+            raise TransactionDataError("sheet_ids and expected_headers must be mappings")
+        if any(not isinstance(name, str) or not isinstance(value, int) or isinstance(value, bool) or value < 0
+               for name, value in sheet_ids.items()):
+            raise TransactionDataError("sheetIds must map tab names to non-negative integer IDs")
+        headers: dict[str, tuple[str, ...]] = {}
+        for name, values in expected_headers.items():
+            if (not isinstance(name, str) or not isinstance(values, (tuple, list)) or not values
+                    or any(not isinstance(value, str) or not value for value in values)
+                    or len(set(values)) != len(values)):
+                raise TransactionDataError("expected_headers must contain unique, non-empty text header lists")
+            headers[name] = tuple(values)
         self.client = client
         self.sheet_ids = dict(sheet_ids)
-        self.headers = {name: tuple(values) for name, values in expected_headers.items()}
+        self.headers = headers
 
     def _validate_plan(self, plan: TransactionPlan) -> None:
-        if not isinstance(plan, TransactionPlan) or not (plan.manual_input_ids or plan.event_ids):
+        if not isinstance(plan, TransactionPlan):
+            raise TransactionDataError("plan must be a TransactionPlan")
+        if not (plan.manual_input_ids or plan.event_ids):
             raise TransactionDataError("transaction must reference at least one manual input or event")
+        if not isinstance(plan.appends, (tuple, list)) or not isinstance(plan.updates, (tuple, list)) or not isinstance(plan.manual_input_status_updates, (tuple, list)):
+            raise TransactionDataError("transaction operations must be sequences")
         if not plan.appends:
             raise TransactionDataError("every state transaction must append an immutable event, audit, outbox, or quarantine record")
+        if (any(not isinstance(value, str) or not value for value in plan.manual_input_ids)
+                or any(not isinstance(value, str) or not value for value in plan.event_ids)):
+            raise TransactionDataError("manual_input_ids and event_ids must be non-empty strings")
         if len(set(plan.manual_input_ids)) != len(plan.manual_input_ids) or len(set(plan.event_ids)) != len(plan.event_ids):
             raise TransactionDataError("manual_input_ids and event_ids must be unique")
         for item in plan.manual_input_ids:
             require_stable_manual_input_id(item)
         for item in plan.event_ids:
             require_event_id(item)
-        if set(plan.input_snapshot_hashes) != set(plan.manual_input_ids):
+        if not isinstance(plan.input_snapshot_hashes, Mapping) or set(plan.input_snapshot_hashes) != set(plan.manual_input_ids):
             raise TransactionDataError("each manual_input_id must have exactly one snapshot hash")
         if not all(_sha256(value) for value in plan.input_snapshot_hashes.values()):
             raise TransactionDataError("input snapshot hashes must be SHA-256 digests")
-        if not plan.schema_version or not plan.replay_version:
+        if (not isinstance(plan.schema_version, str) or not plan.schema_version.strip()
+                or not isinstance(plan.replay_version, str) or not plan.replay_version.strip()):
             raise TransactionDataError("schema_version and replay_version are required")
-        parse_explicit_timestamp(plan.created_at_utc, "created_at_utc")
+        try:
+            parse_explicit_timestamp(plan.created_at_utc, "created_at_utc")
+        except SchemaValidationError:
+            raise TransactionDataError("created_at_utc must be an explicit timezone-aware timestamp") from None
+
         touched: set[str] = set()
         for op in plan.appends:
+            if not isinstance(op, AppendRows) or not isinstance(op.tab_name, str) or not isinstance(op.readback_range, str):
+                raise TransactionDataError("append operation has an invalid shape")
             if op.tab_name not in APPEND_ONLY_TABS or op.tab_name in touched:
                 raise TransactionDataError(f"append not permitted or duplicate operation for {op.tab_name}")
             touched.add(op.tab_name)
@@ -178,7 +215,8 @@ class TransactionWriter:
             header = self.headers.get(op.tab_name)
             if not header or any(len(row) != len(header) for row in rows):
                 raise TransactionDataError(f"append rows do not match versioned header for {op.tab_name}")
-            if not isinstance(op.key_column_index, int) or not 0 <= op.key_column_index < len(header):
+            if (isinstance(op.key_column_index, bool) or not isinstance(op.key_column_index, int)
+                    or not 0 <= op.key_column_index < len(header)):
                 raise TransactionDataError("append key_column_index is outside the tab schema")
             if op.tab_name == "EVENTS" and not {row[op.key_column_index] for row in rows}.issubset(set(plan.event_ids)):
                 raise TransactionDataError("EVENTS append keys must be included in the transaction event_ids")
@@ -187,16 +225,65 @@ class TransactionWriter:
                 raise TransactionDataError("append keys must be non-empty and unique")
             if _tab_from_range(op.readback_range) != op.tab_name or op.tab_name not in self.sheet_ids:
                 raise TransactionDataError(f"append tab or readback range is invalid for {op.tab_name}")
+
         for op in plan.updates:
+            if not isinstance(op, UpdateCells) or not isinstance(op.tab_name, str) or not isinstance(op.readback_range, str):
+                raise TransactionDataError("projection update has an invalid shape")
             if op.tab_name not in PROJECTION_TABS or op.tab_name in touched:
                 raise TransactionDataError(f"update not permitted or duplicate operation for {op.tab_name}")
             touched.add(op.tab_name)
             _validate_rows(op.rows, f"update rows for {op.tab_name}")
-            if op.start_row_index < 1 or op.start_column_index < 0:
+            if (isinstance(op.start_row_index, bool) or not isinstance(op.start_row_index, int)
+                    or isinstance(op.start_column_index, bool) or not isinstance(op.start_column_index, int)
+                    or op.start_row_index < 1 or op.start_column_index < 0):
                 raise TransactionDataError("updates may not overwrite header row or use negative columns")
             if not self.headers.get(op.tab_name) or op.tab_name not in self.sheet_ids:
                 raise TransactionDataError(f"missing header schema or sheetId for {op.tab_name}")
             _check_update_range(op)
+
+        if plan.manual_input_ids:
+            if not plan.manual_input_status_updates or any(not isinstance(item, ManualInputStatusUpdate) for item in plan.manual_input_status_updates):
+                raise TransactionDataError("each manual_input_id must have one valid status update in the transaction")
+            if {item.manual_input_id for item in plan.manual_input_status_updates} != set(plan.manual_input_ids):
+                raise TransactionDataError("each manual_input_id must have exactly one status update in the transaction")
+            if "MANUAL_INPUT" in touched:
+                raise TransactionDataError("MANUAL_INPUT may only be changed through ManualInputStatusUpdate")
+            header = self.headers.get("MANUAL_INPUT")
+            if not header or "manual_input_id" not in header or "snapshot_hash" not in header or "submitted_at_utc" not in header or "status" not in header:
+                raise TransactionDataError("MANUAL_INPUT header is missing required metadata columns")
+            if "MANUAL_INPUT" not in self.sheet_ids:
+                raise TransactionDataError("missing sheetId for MANUAL_INPUT")
+            status_column = header.index("status")
+            seen_rows: set[int] = set()
+            seen_ids: set[str] = set()
+            for item in plan.manual_input_status_updates:
+                if (not isinstance(item, ManualInputStatusUpdate) or not isinstance(item.manual_input_id, str)
+                        or not isinstance(item.snapshot_hash, str) or not isinstance(item.input_snapshot_range, str)
+                        or not isinstance(item.status_range, str) or not isinstance(item.new_status, str)
+                        or isinstance(item.row_index, bool) or not isinstance(item.row_index, int)):
+                    raise TransactionDataError("manual input status update has an invalid shape")
+                if item.manual_input_id in seen_ids or item.row_index in seen_rows:
+                    raise TransactionDataError("manual input status updates must have unique IDs and rows")
+                seen_ids.add(item.manual_input_id)
+                seen_rows.add(item.row_index)
+                if item.manual_input_id not in plan.manual_input_ids or item.snapshot_hash != plan.input_snapshot_hashes[item.manual_input_id]:
+                    raise TransactionDataError("manual input status update identity/hash does not match transaction")
+                if not _sha256(item.snapshot_hash) or item.row_index < 1 or item.new_status not in {"PROCESSED", "QUARANTINED"}:
+                    raise TransactionDataError("manual input status update fields are invalid")
+                expected_row = item.row_index + 1
+                input_match = re.fullmatch(r"MANUAL_INPUT!A(\d+):([A-Z]+)(\d+)", item.input_snapshot_range)
+                if (not input_match or int(input_match.group(1)) != expected_row
+                        or int(input_match.group(3)) != expected_row
+                        or _column_index(input_match.group(2)) != len(header) - 1):
+                    raise TransactionDataError("manual input snapshot range must cover the complete selected row")
+                status_update = UpdateCells(
+                    "MANUAL_INPUT", item.row_index, status_column,
+                    ((item.new_status,),), item.status_range,
+                )
+                _check_update_range(status_update)
+        elif plan.manual_input_status_updates:
+            raise TransactionDataError("manual input status updates require manual_input_ids")
+
         if TRANSACTION_TAB not in self.sheet_ids:
             raise TransactionDataError("missing sheetId for TRANSACTIONS")
         if self.headers.get(TRANSACTION_TAB, TRANSACTION_HEADERS) != TRANSACTION_HEADERS:
@@ -219,12 +306,24 @@ class TransactionWriter:
                  "rows": op.rows, "readback": op.readback_range}
                 for op in sorted(plan.updates, key=lambda item: item.tab_name)
             ],
-            "headers": {name: self.headers[name] for name in sorted({op.tab_name for op in (*plan.appends, *plan.updates)})},
+            "manual_input_status_updates": [
+                {"manual_input_id": op.manual_input_id, "snapshot_hash": op.snapshot_hash,
+                 "row_index": op.row_index, "input_snapshot_range": op.input_snapshot_range,
+                 "status_range": op.status_range, "new_status": op.new_status}
+                for op in sorted(plan.manual_input_status_updates, key=lambda item: item.row_index)
+            ],
+            "headers": {name: self.headers[name] for name in sorted(
+                {op.tab_name for op in (*plan.appends, *plan.updates)}
+                | ({"MANUAL_INPUT"} if plan.manual_input_status_updates else set())
+            )},
         }
 
     def _identity(self, plan: TransactionPlan) -> tuple[str, str, tuple[str, ...], tuple[str, ...]]:
         write_hash = hashlib.sha256(canonical_json_bytes(self._write_set(plan))).hexdigest()
-        affected = tuple(sorted({op.tab_name for op in (*plan.appends, *plan.updates)} | {TRANSACTION_TAB}))
+        affected_tabs = {op.tab_name for op in (*plan.appends, *plan.updates)}
+        if plan.manual_input_status_updates:
+            affected_tabs.add("MANUAL_INPUT")
+        affected = tuple(sorted(affected_tabs | {TRANSACTION_TAB}))
         transaction_id = "tx_" + hashlib.sha256(canonical_json_bytes({
             "identity_version": "transaction-id-v1",
             "manual_input_ids": sorted(plan.manual_input_ids),
@@ -293,7 +392,10 @@ class TransactionWriter:
         return matches[0] if matches else None
 
     def _check_headers(self, plan: TransactionPlan) -> None:
-        for tab in sorted({op.tab_name for op in (*plan.appends, *plan.updates)}):
+        touched = {op.tab_name for op in (*plan.appends, *plan.updates)}
+        if plan.manual_input_status_updates:
+            touched.add("MANUAL_INPUT")
+        for tab in sorted(touched):
             rows = self.client.read_values(f"{tab}!1:1")
             if not rows or tuple(rows[0]) != self.headers[tab]:
                 raise TransactionDataError(f"header schema mismatch in tab {tab}")
@@ -312,14 +414,51 @@ class TransactionWriter:
                 raise TransactionDataError(f"header schema mismatch in tab {op.tab_name}")
             keys = []
             for row in rows[1:]:
-                if len(row) > len(header):
-                    raise TransactionDataError(f"tab {op.tab_name} contains a row wider than its schema")
+                if len(row) > len(header) or any(value is not None and not isinstance(value, str) for value in row):
+                    raise TransactionDataError(f"tab {op.tab_name} contains a row outside its text schema")
                 key = _pad(row, len(header))[op.key_column_index]
                 if not key:
                     raise TransactionDataError(f"tab {op.tab_name} contains a row without its identity key")
                 keys.append(key)
             if len(keys) != len(set(keys)) or set(keys).intersection(row[op.key_column_index] for row in op.rows):
                 raise TransactionDataError(f"append key already exists or is duplicated in tab {op.tab_name}")
+
+    def _read_manual_input_row(self, item: ManualInputStatusUpdate) -> dict[str, str]:
+        rows = self.client.read_values(item.input_snapshot_range)
+        header = self.headers["MANUAL_INPUT"]
+        if len(rows) != 1 or len(rows[0]) > len(header):
+            raise TransactionDataError("MANUAL_INPUT snapshot row is missing or wider than its schema")
+        if any(not isinstance(value, str) for value in rows[0]):
+            raise TransactionDataError("MANUAL_INPUT values must be stored as text")
+        values = _pad(rows[0], len(header))
+        return dict(zip(header, values))
+
+    def _manual_input_payload_hash(self, row: Mapping[str, str]) -> str:
+        fields = manual_input_fields_from_headers(self.headers["MANUAL_INPUT"])
+        payload = {field: row[field] for field in fields}
+        from .identifiers import redacted_payload_and_hash
+        clean, digest = redacted_payload_and_hash(payload)
+        if clean != payload:
+            raise TransactionDataError("MANUAL_INPUT contains secret-like fields")
+        return digest
+
+    def _check_manual_input_snapshots(self, plan: TransactionPlan) -> None:
+        for item in plan.manual_input_status_updates:
+            row = self._read_manual_input_row(item)
+            try:
+                validated = validate_manual_input(row, input_fields=manual_input_fields_from_headers(self.headers["MANUAL_INPUT"]))
+            except SchemaValidationError:
+                raise TransactionDataError("MANUAL_INPUT row validation failed") from None
+            if (validated["manual_input_id"] != item.manual_input_id
+                    or validated["snapshot_hash"] != item.snapshot_hash
+                    or row.get("status") != "SUBMITTED"):
+                raise TransactionDataError("MANUAL_INPUT row identity, status or snapshot changed before commit")
+            if self._manual_input_payload_hash(row) != item.snapshot_hash:
+                raise TransactionDataError("MANUAL_INPUT payload no longer matches its submitted snapshot")
+            try:
+                parse_explicit_timestamp(row.get("submitted_at_utc"), "submitted_at_utc")
+            except SchemaValidationError:
+                raise TransactionDataError("MANUAL_INPUT submitted_at_utc is invalid") from None
 
     def _requests(self, plan: TransactionPlan, marker: Sequence[str]) -> list[dict[str, Any]]:
         requests = []
@@ -329,6 +468,12 @@ class TransactionWriter:
             requests.append({"updateCells": {
                 "start": {"sheetId": self.sheet_ids[op.tab_name], "rowIndex": op.start_row_index, "columnIndex": op.start_column_index},
                 "rows": _cells(op.rows), "fields": "userEnteredValue",
+            }})
+        status_column = self.headers["MANUAL_INPUT"].index("status") if plan.manual_input_status_updates else None
+        for item in sorted(plan.manual_input_status_updates, key=lambda value: value.row_index):
+            requests.append({"updateCells": {
+                "start": {"sheetId": self.sheet_ids["MANUAL_INPUT"], "rowIndex": item.row_index, "columnIndex": status_column},
+                "rows": _cells([[item.new_status]]), "fields": "userEnteredValue",
             }})
         requests.append({"appendCells": {"sheetId": self.sheet_ids[TRANSACTION_TAB], "rows": _cells([marker]), "fields": "userEnteredValue"}})
         return requests
@@ -349,6 +494,16 @@ class TransactionWriter:
                         raise TransactionDataError(f"tab {op.tab_name} contains a row wider than its schema")
                     if _pad(row, width)[op.key_column_index] in keys:
                         raise TransactionIntegrityError("append data exists without its atomic transaction marker")
+            for item in plan.manual_input_status_updates:
+                row = self._read_manual_input_row(item)
+                if (row.get("manual_input_id") != item.manual_input_id
+                        or row.get("snapshot_hash") != item.snapshot_hash
+                        or self._manual_input_payload_hash(row) != item.snapshot_hash):
+                    raise TransactionIntegrityError("MANUAL_INPUT identity/snapshot changed without transaction marker")
+                if row.get("status") == item.new_status:
+                    raise TransactionIntegrityError("MANUAL_INPUT status changed without atomic transaction marker")
+                if row.get("status") != "SUBMITTED":
+                    raise TransactionIntegrityError("MANUAL_INPUT status changed unexpectedly without transaction marker")
             return False
         if _pad(actual_marker, len(marker)) != tuple(marker):
             raise TransactionIntegrityError("transaction marker differs from expected write set")
@@ -359,7 +514,9 @@ class TransactionWriter:
             width = len(self.headers[op.tab_name])
             for expected in op.rows:
                 key = expected[op.key_column_index]
-                matches = [r for r in rows[1:] if len(r) <= width and _pad(r, width)[op.key_column_index] == key]
+                if any(len(r) > width or any(value is not None and not isinstance(value, str) for value in r) for r in rows[1:]):
+                    raise TransactionIntegrityError(f"append read-back contains values outside text schema in {op.tab_name}")
+                matches = [r for r in rows[1:] if _pad(r, width)[op.key_column_index] == key]
                 if len(matches) != 1 or _pad(matches[0], width) != tuple(expected):
                     raise TransactionIntegrityError(f"append read-back mismatch in tab {op.tab_name}")
         for op in plan.updates:
@@ -368,6 +525,16 @@ class TransactionWriter:
             normalized = [_pad(row, len(expected[0])) for row in actual]
             if normalized != expected:
                 raise TransactionIntegrityError(f"projection read-back mismatch in tab {op.tab_name}")
+        for item in plan.manual_input_status_updates:
+            row = self._read_manual_input_row(item)
+            if (row.get("manual_input_id") != item.manual_input_id
+                    or row.get("snapshot_hash") != item.snapshot_hash
+                    or row.get("status") != item.new_status
+                    or self._manual_input_payload_hash(row) != item.snapshot_hash):
+                raise TransactionIntegrityError("MANUAL_INPUT status/snapshot read-back mismatch")
+            status_values = self.client.read_values(item.status_range)
+            if not status_values or not status_values[0] or status_values[0][0] != item.new_status:
+                raise TransactionIntegrityError("MANUAL_INPUT status cell read-back mismatch")
         return True
 
     def commit(self, plan: TransactionPlan) -> TransactionResult:
@@ -385,6 +552,7 @@ class TransactionWriter:
 
         self._check_headers(plan)
         self._check_manual_inputs(tx_rows, plan)
+        self._check_manual_input_snapshots(plan)
         self._check_append_keys(plan)
         try:
             self.client.batch_update(self._requests(plan, marker))
