@@ -73,7 +73,7 @@ def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
     }
     validated = validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
     assert validated["event_timestamp"] == "2026-12-03T11:00:00.000000Z"
-    assert validated["event_id"] == "d3-event-001"
+    assert validated["event_id"] == manual_event_id(**identity_args)
     assert validated["manual_input_id"] == "manual-001"
     assert validated["payload"]["price"] == "4200.50"
     assert validated["payload"]["api_key"] == "[REDACTED]"
