@@ -68,6 +68,7 @@ def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
     assert validated["payload"]["price"] == "4200.50"
     assert validated["payload"]["api_key"] == "[REDACTED]"
     assert validated["payload_sha256"]
+    assert validated["manual_execution_ref"] == "receipt-123"
 
 
 def test_unknown_event_type_is_rejected_when_allowlist_is_supplied():
