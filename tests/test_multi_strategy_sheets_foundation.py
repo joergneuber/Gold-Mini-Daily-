@@ -61,8 +61,9 @@ def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
         "source": "manual_entry",
         "manual_input_id": "manual-001",
         "manual_execution_ref": "receipt-123",
-        "scope": {"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E"},
+        "scope": {"instrument_id": "GOLD", "strategy_id": "TREND_FOLLOWING_V1E", "client_secret": "scope-secret"},
         "payload": {"quantity": "1.25", "price": "4200.50", "api_key": "do-not-store"},
+        "authorization": "top-level-secret",
     }
     validated = validate_event_envelope(event, supported_event_types={"FILL_EVENT"})
     assert validated["event_timestamp"] == "2026-12-03T11:00:00.000000Z"
@@ -70,6 +71,8 @@ def test_event_envelope_keeps_identity_roles_separate_and_normalizes_time():
     assert validated["manual_input_id"] == "manual-001"
     assert validated["payload"]["price"] == "4200.50"
     assert validated["payload"]["api_key"] == "[REDACTED]"
+    assert validated["scope"]["client_secret"] == "[REDACTED]"
+    assert validated["authorization"] == "[REDACTED]"
     assert validated["payload_sha256"]
     assert validated["manual_execution_ref"] == "receipt-123"
 
