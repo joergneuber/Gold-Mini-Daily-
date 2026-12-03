@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: multi-strategy-unit-tests-\${{ github.ref }}
+  group: multi-strategy-unit-tests-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
