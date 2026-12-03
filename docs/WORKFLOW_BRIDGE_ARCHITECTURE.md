@@ -14,7 +14,7 @@ Status: implementation prepared on multi-strategy; main-branch PR not yet opened
 
 Both jobs require the repository Actions variable SHEETS_SYNC_ENABLED to equal true. Until that variable is explicitly enabled, the bridge and worker do not dispatch or run. The variable must remain unset/false until the spreadsheet, dedicated automation identity, schema and full state processor are ready.
 
-The initial schedule mirrors the existing Gold Trade Alerts cadence: weekdays, hourly from 07:30 through 20:30 Europe/Berlin.
+The provisional schedule mirrors the existing Gold Trade Alerts cadence: weekdays, hourly from 07:30 through 20:30 Europe/Berlin. This cadence is not yet a final business decision and remains disabled behind SHEETS_SYNC_ENABLED.
 
 ## Current worker behavior
 
@@ -32,4 +32,4 @@ The repository currently has two active rulesets:
 - Protect-main-from-ChatGPT: main requires a pull request with one approving review; no bypass actor is configured.
 - Restrict-all-branches-except-multi-strategy: branch creation/update is restricted to main and multi-strategy.
 
-The connector cannot create a temporary PR branch under these rules, and the current actor cannot bypass main protection. No attempt is made to weaken or bypass either ruleset. The bridge file therefore remains dormant on multi-strategy until the repository owner changes the allowed PR path and approval requirements.
+The connector cannot create a temporary PR branch under these rules, and the current actor cannot bypass main protection. No attempt is made to weaken or bypass either ruleset. The bridge file therefore remains dormant on multi-strategy until the repository owner changes the allowed PR path and approval requirements. The existing main branch is not retired or altered; any future default-branch migration/removal is a separate cutover after Multi-Strategy passes all functional, recovery, regression and operational gates and receives explicit approval.
