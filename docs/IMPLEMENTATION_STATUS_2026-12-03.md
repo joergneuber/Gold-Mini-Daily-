@@ -1,0 +1,68 @@
+# Multi-Strategy implementation status – 2026-12-03
+
+## Repository snapshot
+
+- Repository: joergneuber/Gold-Mini-Daily-
+- Development branch: multi-strategy
+- Branch HEAD before this status note: 5f0c9e8c75041fa5251b058d88f72021bfb31005
+- main HEAD checked during this work: 9b821bbbc346166eefe7c3e3592d1f2d290ccc6e
+- main was not modified.
+- mini_daily_gold.py and .github/workflows/mini_daily_gold.yml on main were not modified.
+
+## Implemented on multi-strategy
+
+- Versioned input/event validation helpers, UTC timestamp normalization, exact decimal-string validation and redaction-before-hashing.
+- Read-only Sheets metadata/layout client and required-tab inspection.
+- Sheets client write whitelist: appendCells/updateCells only; userEnteredValue stringValue only; no delete/clear/format/formula operations.
+- Transaction writer with one atomic batch for append-only records, projection updates, MANUAL_INPUT status transition and PREPARED transaction marker; read-after-write verification and fail-closed unknown-outcome handling.
+- MANUAL_INPUT Apps Script draft with snapshot hash, submitted timestamp, status and row protection.
+- Outbox identity/state foundation; no sender/dispatcher connected.
+- Read-only sync entrypoint: python -m multi_strategy.sync --preflight-only.
+- Provisional four-strategy source registry.
+- Observation-only legacy status adapter for V1e and Range-Ausbruch; Charttechnik C and Mean Reversion are explicitly BLOCKED for live production.
+
+## Current strategy-source status
+
+- TREND_FOLLOWING_V1E: legacy live status function exists in mini_daily_gold.py; still monolithic and replay-based.
+- RANGE_BREAKOUT: legacy live status function exists in mini_daily_gold.py; still monolithic.
+- CHARTTECHNIK_C_REVERSAL: test/backtest source only; no production live entrypoint.
+- MEAN_REVERSION: backtest source only; no production live entrypoint.
+
+The strategy IDs are provisional. strategy_version and management_profile_id remain unassigned. No strategy is ready for EVENTS production.
+
+## Verification
+
+Latest branch CI run reviewed: 47156352940.
+- 57 tests passed.
+- Python compileall passed.
+- Apps Script JavaScript syntax check passed.
+- Workflow configuration tests passed.
+- No new backtests were run.
+- No live Google Sheets connection or write was performed.
+
+## Not production-ready / remaining blockers
+
+1. No actual Google spreadsheet has been connected or schema/header contract finalized.
+2. No dedicated Sheets automation identity or credentials have been configured.
+3. No event_id canonicalization or final manual_input_id / transaction_id / outbox_message_id format has been approved. Current deterministic ID approaches are proposals only.
+4. Strategy versions and management profiles remain unassigned.
+5. The V1e cooldown calendar-day/trading-day mismatch and Range PREPARE target mismatch require explicit resolution.
+6. V1e and Range still need controlled adapters with explicit source-bar timestamps and exact decimal provenance.
+7. Charttechnik C and Mean Reversion need separate live producers and strategy-specific rule/regression audits.
+8. The event-sourced position/portfolio replay engine and full D1-D3/B5/C1-C7 rules are not connected.
+9. Outbox dispatch, delivery receipts and recovery are not connected.
+10. The sync worker currently performs read-only preflight only; it does not process MANUAL_INPUT or write state.
+
+## Main bridge and branch protection
+
+The main-trigger workflow exists only on multi-strategy at present and is dormant. The same file must be added to main before GitHub workflow_dispatch can be used as the default-branch bridge.
+
+The repository rulesets currently prevent this deployment path:
+- Protect-main-from-ChatGPT: main requires a PR and one approving review; no bypass actor is configured.
+- Restrict-all-branches-except-multi-strategy: no temporary PR branch can be created by this connection.
+
+No rule was bypassed and main was not changed. The bridge remains dormant until the repository owner authorizes a compliant PR path. The worker is additionally gated by the repository variable SHEETS_SYNC_ENABLED; this implementation does not create or change that variable.
+
+## Future cutover
+
+main remains the production/default branch for now. It is not to be removed or replaced until Multi-Strategy has passed functional, recovery, regression, data-quality and operational validation and the cutover receives explicit approval.
