@@ -32,7 +32,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check pytest
 
       - name: Run isolated Sheets foundation tests
-        run: python -m pytest -q -W error tests/test_multi_strategy_sheets_foundation.py
+        run: python -m pytest -q -W error tests/test_multi_strategy_*.py
 
       - name: Compile Python sources
         run: python -m compileall -q multi_strategy tests
