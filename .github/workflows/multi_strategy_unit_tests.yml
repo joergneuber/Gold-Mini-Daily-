@@ -29,7 +29,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install test runner
-        run: python -m pip install --disable-pip-version-check pytest
+        run: python -m pip install --disable-pip-version-check pytest pyyaml
 
       - name: Run isolated Sheets foundation tests
         run: python -m pytest -q -W error tests/test_multi_strategy_*.py
