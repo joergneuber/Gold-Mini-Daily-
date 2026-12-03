@@ -77,3 +77,14 @@ def test_missing_source_timestamp_is_explicitly_a_readiness_blocker():
     assert result.status == "READY"
     assert result.source_timestamp_utc is None
     assert any("timestamp is missing" in reason for reason in result.reasons)
+
+
+def test_unhashable_legacy_signal_fails_closed_without_type_error():
+    for malformed_signal in (["KAUF"], {"signal": "KAUF"}, 17):
+        result = normalize_legacy_status(
+            "TREND_FOLLOWING_V1E",
+            {"status": "offen", "signal": malformed_signal},
+        )
+        assert result.status == "DATA_ERROR"
+        assert result.action == "NONE"
+        assert result.source_signal is None
