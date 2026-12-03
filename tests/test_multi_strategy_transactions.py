@@ -376,6 +376,14 @@ def test_event_append_ids_must_be_in_transaction_event_ids():
     assert client.batch_calls == 0
 
 
+def test_transaction_event_ids_must_exactly_match_appended_events():
+    client = FakeClient()
+    plan = TransactionPlan(**{**make_plan().__dict__, "event_ids": ("event-1", "event-2")})
+    with pytest.raises(TransactionDataError, match="exactly match"):
+        make_writer(client).commit(plan)
+    assert client.batch_calls == 0
+
+
 def test_manual_input_snapshot_mismatch_blocks_before_batch():
     client = FakeClient()
     client.tabs["MANUAL_INPUT"][1][1] = "1.50"
