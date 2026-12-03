@@ -41,3 +41,8 @@ The ordinal is not a broker order ID, fill ID, execution reference, or external 
 This primitive does not infer event granularity, create event payloads, select strategy versions, interpret fills, replay positions or calculate risk. The event mapper must assign stable ordinals according to the already-defined event decomposition (for example, each actual partial fill remains its own `FILL_EVENT`; cost and FX records remain separate event types). Strategy producer integration remains blocked until source-bar provenance, instrument units/precision and D1/B5 mapping are complete.
 
 This v1 identity is a deterministic implementation contract for the manual-entry path. It does not enable broker event ordering or broker integrations.
+
+
+## Enforcement
+
+`validate_event_envelope` now enforces this identity for `source=manual_entry`: it requires the stable `manual_input_id` and zero-based `event_ordinal`, recomputes the canonical ID from the validated/redacted event envelope, and rejects a supplied `event_id` that does not match. Non-manual sources are not implicitly assigned this manual identity scheme.
