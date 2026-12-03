@@ -201,7 +201,13 @@ def validate_delivery_receipt(receipt: DeliveryReceipt) -> DeliveryReceipt:
     if not isinstance(receipt.status, str) or receipt.status not in OUTBOX_STATUSES:
         raise OutboxValidationError("unsupported outbox status")
     attempted_at = parse_explicit_timestamp(receipt.attempted_at_utc, "attempted_at_utc")
-    if receipt.error_class is not None and receipt.error_class not in FAILURE_CLASSES:
+    for field_name in ("error_code", "receipt_id", "dedupe_key", "duplicate_of_message_id", "proof_receipt_id"):
+        value = getattr(receipt, field_name)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise OutboxValidationError(f"{field_name} must be a non-empty string when supplied")
+    if receipt.error_class is not None and (
+        not isinstance(receipt.error_class, str) or receipt.error_class not in FAILURE_CLASSES
+    ):
         raise OutboxValidationError("unsupported delivery error class")
     if not isinstance(receipt.delivery_unknown, bool) or not isinstance(receipt.manual_review, bool):
         raise OutboxValidationError("delivery_unknown and manual_review must be booleans")
@@ -216,9 +222,26 @@ def validate_delivery_receipt(receipt: DeliveryReceipt) -> DeliveryReceipt:
     elif receipt.status == "SKIPPED_DUPLICATE":
         if not receipt.duplicate_of_message_id or not receipt.proof_receipt_id:
             raise OutboxValidationError("SKIPPED_DUPLICATE requires proof of the original delivery")
+        require_outbox_message_id(receipt.duplicate_of_message_id)
+        if receipt.duplicate_of_message_id == receipt.outbox_message_id:
+            raise OutboxValidationError("a message cannot be a duplicate of itself")
     return DeliveryReceipt(
         **{**receipt.__dict__, "attempted_at_utc": attempted_at}
     )
+
+
+def validate_receipt_context(
+    receipt: DeliveryReceipt, *, expected_message_id: str, expected_recipient_id: str
+) -> DeliveryReceipt:
+    """Validate a receipt and bind it to the message/recipient being reconciled."""
+    validated = validate_delivery_receipt(receipt)
+    require_outbox_message_id(expected_message_id)
+    if not isinstance(expected_recipient_id, str) or not expected_recipient_id.strip():
+        raise OutboxValidationError("expected_recipient_id must be non-empty")
+    if (validated.outbox_message_id != expected_message_id
+            or validated.recipient_id != expected_recipient_id.strip()):
+        raise OutboxValidationError("delivery receipt does not match expected message and recipient")
+    return validated
 
 
 def derive_outbox_status(receipts: list[DeliveryReceipt]) -> str | None:
