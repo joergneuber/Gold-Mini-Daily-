@@ -111,3 +111,6 @@ Vor Live-Betrieb zusätzlich erforderlich: private Arbeitsmappe, bestätigte Tab
 ## 9. Status
 
 Die Nutzerfreigabe vom 03.12.2026 erlaubt die Implementierung auf `multi-strategy` und Variante B für eine zusätzliche isolierte Bridge auf `main`. Sie erlaubt noch keine Live-Änderung der privaten Google-Sheets-Arbeitsmappe, solange Zielmappe/Automationsidentität und kontrollierter Testzugriff nicht konkret vorliegen. Backtests bleiben separat gesperrt.
+## Write boundary hardening
+
+The Sheets client accepts only appendCells and updateCells requests, with userEnteredValue stringValue cells only. It rejects delete/clear/format/formula operations and any non-text cell value. A repository test enforces that transaction.py is the only module that calls the client's batch_update boundary. The underlying Google service object is not exposed as a public attribute.
