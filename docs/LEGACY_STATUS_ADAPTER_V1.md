@@ -25,3 +25,5 @@ The adapter normalizes dictionaries returned by the existing V1e and Range-Ausbr
 | strategy has no live entrypoint | BLOCKED | NONE | NONE |
 
 The adapter does not change any strategy entry, stop, TP, cooldown, CRV or management rule.
+
+This adapter is not used by the Sheets worker yet; it is a pure boundary module awaiting final strategy version, management profile and event identity decisions.
