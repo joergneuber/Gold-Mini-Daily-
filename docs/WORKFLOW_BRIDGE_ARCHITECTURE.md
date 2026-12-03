@@ -25,3 +25,11 @@ The only implemented worker command is python -m multi_strategy.sync --preflight
 GitHub requires a workflow_dispatch workflow file to exist on the default branch, while the dispatch ref selects the branch whose latest commit is used for the run. The same workflow file therefore needs to exist on both main and multi-strategy. The main copy is only the trigger; the state job is guarded to run on multi-strategy only.
 
 The state workflow is present on the development branch, but the main-branch copy still needs its dedicated pull request. The repository variable SHEETS_SYNC_ENABLED is intentionally not set by this implementation.
+
+## Deployment blocker on main
+
+The repository currently has two active rulesets:
+- Protect-main-from-ChatGPT: main requires a pull request with one approving review; no bypass actor is configured.
+- Restrict-all-branches-except-multi-strategy: branch creation/update is restricted to main and multi-strategy.
+
+The connector cannot create a temporary PR branch under these rules, and the current actor cannot bypass main protection. No attempt is made to weaken or bypass either ruleset. The bridge file therefore remains dormant on multi-strategy until the repository owner changes the allowed PR path and approval requirements.
