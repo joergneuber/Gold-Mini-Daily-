@@ -39,3 +39,5 @@ jobs:
 
       - name: Check Apps Script JavaScript syntax
         run: cp apps_script/MANUAL_INPUT_SUBMIT.gs /tmp/MANUAL_INPUT_SUBMIT.js && node --check /tmp/MANUAL_INPUT_SUBMIT.js
+      - name: Verify Apps Script/Python snapshot hash parity
+        run: node tests/manual_input_hash_parity.js
