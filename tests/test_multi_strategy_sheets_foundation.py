@@ -199,3 +199,45 @@ def test_manual_input_rejects_secret_like_columns():
             {"manual_input_id": "m-secret", "status": "SUBMITTED", "api_key": "never-store"},
             input_fields=["api_key"],
         )
+
+
+def test_sync_preflight_is_read_only_and_validates_required_tabs():
+    from multi_strategy.sync import preflight_layout
+
+    metadata = {
+        "spreadsheetId": "sheet-id",
+        "properties": {"title": "Private Gold State"},
+        "sheets": [{"properties": {"title": name, "sheetId": i}} for i, name in enumerate(REQUIRED_TABS)],
+    }
+
+    class ReadOnlyClient:
+        spreadsheet_id = "sheet-id"
+        batch_calls = 0
+
+        def get_metadata(self):
+            return metadata
+
+        def read_values(self, _range):
+            raise AssertionError("preflight must not read business rows")
+
+        def batch_update(self, _requests):
+            self.batch_calls += 1
+            raise AssertionError("preflight must never write")
+
+    client = ReadOnlyClient()
+    report = preflight_layout(client)
+    assert report.valid
+    assert client.batch_calls == 0
+
+
+def test_sync_preflight_fails_closed_when_required_tab_is_missing():
+    from multi_strategy.sync import preflight_layout
+
+    class MissingTabClient:
+        spreadsheet_id = "sheet-id"
+
+        def get_metadata(self):
+            return {"spreadsheetId": "sheet-id", "sheets": []}
+
+    with pytest.raises(ValueError, match="missing required tabs"):
+        preflight_layout(MissingTabClient())
