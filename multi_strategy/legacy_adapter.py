@@ -166,6 +166,7 @@ def normalize_legacy_status(
         source_status=source_status,
         source_signal=source_signal,
         source_timestamp_utc=timestamp,
+        snapshot_timestamp_utc=snapshot_timestamp,
         entry=entry,
         stop=stop,
         tp1=tp1,
