@@ -154,6 +154,16 @@ def test_commit_publishes_event_projection_and_marker_in_one_batch():
     assert client.tabs["MANUAL_INPUT"][1][5] == "PROCESSED"
 
 
+def test_transaction_marker_id_is_recomputed_from_persisted_metadata():
+    client = FakeClient()
+    writer = make_writer(client)
+    writer.commit(make_plan())
+    marker = client.tabs["TRANSACTIONS"][1]
+    marker[1] = "tx_" + "f" * 64
+    with pytest.raises(TransactionIntegrityError, match="does not match its identity metadata"):
+        writer._read_transactions()
+
+
 def test_repeated_same_transaction_is_idempotent_and_does_not_write_again():
     client = FakeClient()
     writer = make_writer(client)
