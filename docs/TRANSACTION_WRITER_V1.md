@@ -39,7 +39,7 @@ The marker is appended in the same atomic \`spreadsheets.batchUpdate\` as all af
 
 ## Limits and remaining gates
 
-- The writer is not yet connected to a strategy producer or manual-input processor.
+- The writer is not yet connected to a strategy producer or a complete manual-input processor; it now supports the atomic MANUAL_INPUT status transition and verifies the row snapshot.
 - \`MANUAL_INPUT\` field schema and the stable ID creation mechanism still need to be finalized.
 - Position/portfolio projection headers and instrument quantity/price/currency precision remain gated by the source audit.
 - The actual private spreadsheet, dedicated automation identity and OAuth/API scope have not been selected or tested.
