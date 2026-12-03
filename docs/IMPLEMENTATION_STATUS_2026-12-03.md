@@ -131,3 +131,11 @@ Verification:
 - GitHub Actions run 47193720722: success for the follow-up malformed outbox classification test.
 - The final allowlist-input validation and its tests were pushed after those successful runs; a new push-triggered workflow run is required before claiming the complete current HEAD as CI-verified.
 - No backtests, live Sheets operations, broker calls or writes to `main` were performed.
+
+
+Further checks after the preceding note:
+
+- The transaction writer now requires the EVENTS append key index to point to the configured header named event_id; a caller cannot accidentally deduplicate against event_type or another column.
+- Outbox status derivation now rejects receipt collections that mix message IDs or recipient IDs. A SENT receipt for one message can no longer make another message appear delivered.
+- GitHub Actions run 47194197058: success on commit 8c0cc8cf92b0702252cb0ab8a588f291244ccc44, including all foundation tests, Python compilation, Apps Script syntax and hash parity.
+- The full D4.8 global event-log integrity/replay/recovery engine is still not implemented. It remains deliberately gated: D3 event-ID construction, final event schema, instrument precision/units and strategy event producers are not yet finalized. No incomplete replay engine is being presented as production-ready.
