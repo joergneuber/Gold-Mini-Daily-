@@ -1,0 +1,48 @@
+name: Package Multi-Strategy Branch Changes
+
+on:
+  push:
+    branches:
+      - multi-strategy
+    paths:
+      - .github/workflows/package_multi_strategy_changes.yml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full branch history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Build forensic source bundle
+        run: |
+          git fetch origin main
+          rm -rf bundle MultiStrategy_Changes_2026-12-03.zip
+          mkdir -p bundle
+
+          git diff --name-status origin/main...HEAD > /tmp/changeset.txt
+          cp /tmp/changeset.txt bundle/CHANGESET.txt
+
+          awk '$1 != "D" { print $NF }' /tmp/changeset.txt | while IFS= read -r path; do
+            if [ -f "$path" ]; then
+              mkdir -p "bundle/$(dirname "$path")"
+              cp "$path" "bundle/$path"
+            fi
+          done
+
+          cd bundle
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          zip -qr ../MultiStrategy_Changes_2026-12-03.zip .
+
+      - name: Upload source bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: MultiStrategy_Changes_2026-12-03
+          path: MultiStrategy_Changes_2026-12-03.zip
+          if-no-files-found: error
+          retention-days: 30
