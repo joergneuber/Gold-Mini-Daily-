@@ -89,7 +89,10 @@ def normalize_legacy_status(
     alert = alert if isinstance(alert, Mapping) else {}
     event_type = alert.get("event") if isinstance(alert.get("event"), str) else None
     legacy_event_id = alert.get("event_id") if isinstance(alert.get("event_id"), str) else None
-    # Snapshot time is observation metadata, never a substitute for the\n    # strategy bar/event time. Keep both timestamps distinct.\n    timestamp = _timestamp(alert.get("zeit"))\n    snapshot_timestamp = _timestamp(snapshot_timestamp_utc)
+    # Snapshot time is observation metadata, never a substitute for the
+    # strategy bar/event time. Keep both timestamps distinct.
+    timestamp = _timestamp(alert.get("zeit"))
+    snapshot_timestamp = _timestamp(snapshot_timestamp_utc)
 
     if source_status == "keine_daten":
         return LegacyStatusObservation(
