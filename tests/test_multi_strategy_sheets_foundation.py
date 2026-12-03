@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from pathlib import Path
+import re
 
 import pytest
 
@@ -161,9 +163,28 @@ def test_sheets_client_uses_only_metadata_read_values_and_atomic_batch():
     client = SheetsClient(_Service(), "sheet-id")
     assert client.get_metadata()["spreadsheetId"] == "sheet-id"
     assert client.read_values("EVENTS!A:K") == [["header"], ["value"]]
-    assert client.batch_update([{"appendCells": {"sheetId": 1, "rows": []}}]) == {"replies": [{}]}
+    valid_append = [{"appendCells": {
+        "sheetId": 1,
+        "rows": [{"values": [{"userEnteredValue": {"stringValue": "x"}}]}],
+        "fields": "userEnteredValue",
+    }}]
+    assert client.batch_update(valid_append) == {"replies": [{}]}
     with pytest.raises(ValueError):
         client.batch_update([])
+    with pytest.raises(ValueError):
+        client.batch_update([{"deleteSheet": {"sheetId": 1}}])
+    with pytest.raises(ValueError):
+        client.batch_update([{"updateCells": {
+            "start": {"sheetId": 1, "rowIndex": 1, "columnIndex": 0},
+            "rows": [{"values": [{"userEnteredValue": {"formulaValue": "=1"}}]}],
+            "fields": "userEnteredValue",
+        }}])
+    with pytest.raises(ValueError):
+        client.batch_update([{"updateCells": {
+            "start": {"sheetId": 1, "rowIndex": 1, "columnIndex": 0},
+            "rows": [{"values": [{"userEnteredValue": {"stringValue": "x"}}]}],
+            "fields": "userEnteredFormat",
+        }}])
 
 
 def test_sheets_api_error_does_not_expose_original_message():
@@ -241,3 +262,18 @@ def test_sync_preflight_fails_closed_when_required_tab_is_missing():
 
     with pytest.raises(ValueError, match="missing required tabs"):
         preflight_layout(MissingTabClient())
+
+
+def test_only_transaction_writer_calls_the_sheets_batch_update_boundary():
+    package = Path(__file__).parents[1] / "multi_strategy"
+    callers = []
+    for path in package.glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if re.search(r"\.batch_update\s*\(", source):
+            callers.append(path.name)
+    assert callers == ["transaction.py"]
+
+
+def test_sheets_service_object_is_not_exposed_as_a_public_attribute():
+    client = SheetsClient(_Service(), "sheet-id")
+    assert not hasattr(client, "service")

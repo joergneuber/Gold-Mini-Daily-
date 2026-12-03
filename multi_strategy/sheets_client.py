@@ -51,9 +51,55 @@ def _load_secret_json(env_name: str) -> dict[str, Any]:
     return value
 
 
+def _validate_cell_rows(rows: Any) -> None:
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Sheets write rows must be a non-empty list")
+    for row in rows:
+        if not isinstance(row, Mapping) or set(row) != {"values"} or not isinstance(row["values"], list):
+            raise ValueError("Sheets writes may contain only explicit cell-value rows")
+        for cell in row["values"]:
+            if not isinstance(cell, Mapping) or set(cell) != {"userEnteredValue"}:
+                raise ValueError("Sheets writes may set only userEnteredValue")
+            value = cell["userEnteredValue"]
+            if not isinstance(value, Mapping) or set(value) != {"stringValue"} or not isinstance(value["stringValue"], str):
+                raise ValueError("Sheets transaction cells must be exact text values")
+
+
+def _validate_batch_requests(requests: Sequence[Mapping[str, Any]]) -> None:
+    if not isinstance(requests, Sequence) or isinstance(requests, (str, bytes)) or not requests:
+        raise ValueError("An empty Sheets batch is not allowed")
+    for request in requests:
+        if not isinstance(request, Mapping) or len(request) != 1:
+            raise ValueError("Each Sheets batch item must contain exactly one permitted request")
+        request_type, body = next(iter(request.items()))
+        if not isinstance(body, Mapping):
+            raise ValueError("Sheets batch request body must be an object")
+        if request_type == "appendCells":
+            if set(body) != {"sheetId", "rows", "fields"}:
+                raise ValueError("appendCells request contains unsupported fields")
+            if not isinstance(body["sheetId"], int) or isinstance(body["sheetId"], bool) or body["sheetId"] < 0:
+                raise ValueError("appendCells sheetId must be a non-negative integer")
+            if body["fields"] != "userEnteredValue":
+                raise ValueError("appendCells may set only userEnteredValue")
+            _validate_cell_rows(body["rows"])
+        elif request_type == "updateCells":
+            if set(body) != {"start", "rows", "fields"}:
+                raise ValueError("updateCells request contains unsupported fields")
+            start = body["start"]
+            if (not isinstance(start, Mapping) or set(start) != {"sheetId", "rowIndex", "columnIndex"}
+                    or any(not isinstance(start[key], int) or isinstance(start[key], bool) or start[key] < 0
+                           for key in ("sheetId", "rowIndex", "columnIndex"))):
+                raise ValueError("updateCells start must contain non-negative sheet/row/column indexes")
+            if body["fields"] != "userEnteredValue":
+                raise ValueError("updateCells may set only userEnteredValue")
+            _validate_cell_rows(body["rows"])
+        else:
+            raise ValueError("Only appendCells and updateCells are permitted in a Sheets transaction")
+
+
 @dataclass
 class SheetsClient:
-    service: Any
+    _service: Any
     spreadsheet_id: str
 
     @classmethod
@@ -102,11 +148,11 @@ class SheetsClient:
             raise SheetsConfigurationError(
                 f"Unable to initialize Google Sheets authentication ({type(exc).__name__})"
             ) from None
-        return cls(service=service, spreadsheet_id=spreadsheet_id)
+        return cls(_service=service, spreadsheet_id=spreadsheet_id)
 
     def get_metadata(self) -> dict[str, Any]:
         try:
-            result = self.service.spreadsheets().get(
+            result = self._service.spreadsheets().get(
                 spreadsheetId=self.spreadsheet_id,
                 fields="spreadsheetId,properties(title),sheets(properties(sheetId,title,index,gridProperties(rowCount,columnCount)))",
             ).execute()
@@ -123,7 +169,7 @@ class SheetsClient:
         if not isinstance(range_a1, str) or not range_a1.strip():
             raise ValueError("A non-empty A1 range is required")
         try:
-            result = self.service.spreadsheets().values().get(
+            result = self._service.spreadsheets().values().get(
                 spreadsheetId=self.spreadsheet_id,
                 range=range_a1,
                 valueRenderOption="UNFORMATTED_VALUE",
@@ -139,10 +185,9 @@ class SheetsClient:
         return values
 
     def batch_update(self, requests: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-        if not requests:
-            raise ValueError("An empty Sheets batch is not allowed")
+        _validate_batch_requests(requests)
         try:
-            result = self.service.spreadsheets().batchUpdate(
+            result = self._service.spreadsheets().batchUpdate(
                 spreadsheetId=self.spreadsheet_id,
                 body={"requests": list(requests), "includeSpreadsheetInResponse": False},
             ).execute()
