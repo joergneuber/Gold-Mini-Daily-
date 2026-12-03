@@ -122,9 +122,15 @@ def validate_event_envelope(
         raise SchemaValidationError("event must be an object")
     if supported_event_types is None:
         raise SchemaValidationError("a versioned supported_event_types allowlist is required")
-    supported = frozenset(supported_event_types)
-    if not supported or any(not isinstance(item, str) or not item.strip() for item in supported):
+    if isinstance(supported_event_types, (str, bytes)):
         raise SchemaValidationError("supported_event_types must be a non-empty string allowlist")
+    try:
+        supported_values = tuple(supported_event_types)
+    except TypeError:
+        raise SchemaValidationError("supported_event_types must be a non-empty string allowlist") from None
+    if not supported_values or any(not isinstance(item, str) or not item.strip() for item in supported_values):
+        raise SchemaValidationError("supported_event_types must be a non-empty string allowlist")
+    supported = frozenset(supported_values)
     # Redact the complete envelope, not only payload: secrets can otherwise
     # leak through scope or unrecognized extension fields before persistence.
     safe_event = redact_secrets(event)
