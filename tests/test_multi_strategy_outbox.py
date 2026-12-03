@@ -88,6 +88,11 @@ def test_delivery_decisions_preserve_same_id_and_fail_safe_for_smtp_unknown():
     assert delivery_decision(smtp, duplicate_in_queue=True) == "SKIP_DUPLICATE"
 
 
+def test_delivery_decision_rejects_unhashable_failure_class():
+    with pytest.raises(OutboxValidationError, match="failure_class must be transient"):
+        delivery_decision(profile(), failure_class=["unknown"])
+
+
 def test_status_query_is_preferred_when_recipient_supports_it():
     query_profile = profile(idempotent=False, status_query=True, dedupe=None)
     assert delivery_decision(query_profile, failure_class="unknown") == "QUERY_STATUS"
