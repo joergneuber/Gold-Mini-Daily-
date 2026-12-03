@@ -88,3 +88,17 @@ def test_unhashable_legacy_signal_fails_closed_without_type_error():
         assert result.status == "DATA_ERROR"
         assert result.action == "NONE"
         assert result.source_signal is None
+
+
+def test_snapshot_timestamp_never_substitutes_for_missing_source_event_time():
+    result = normalize_legacy_status(
+        "TREND_FOLLOWING_V1E",
+        {
+            "status": "offen", "signal": "HALTEN",
+            "_alert_event": {"event": "TP1", "zeit": "not-a-timestamp"},
+        },
+        snapshot_timestamp_utc="2026-12-03T12:00:00+01:00",
+    )
+    assert result.source_timestamp_utc is None
+    assert result.snapshot_timestamp_utc == "2026-12-03T11:00:00.000000Z"
+    assert any("timestamp is missing" in reason for reason in result.reasons)
