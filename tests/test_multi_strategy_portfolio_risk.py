@@ -138,3 +138,8 @@ def test_portfolio_rejects_malformed_existing_position_and_lock_flag():
         )
     with pytest.raises(PortfolioRiskError, match="boolean"):
         evaluate_signal_batch([], [candidate("s1")], portfolio_locked="false")
+
+
+def test_c6_rejects_non_calendar_period_keys():
+    with pytest.raises(PortfolioRiskError, match="YYYY-MM"):
+        validate_risk_period(None, RiskPeriod("2026-Q4", "125"))
