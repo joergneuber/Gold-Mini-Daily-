@@ -107,8 +107,10 @@ def _positive_decimal(value: Any, field: str) -> Decimal:
 
 
 def _normalized_decimal(value: Decimal) -> str:
-    normalized = value.normalize()
-    return "0" if normalized == 0 else format(normalized, "f")
+    rendered = format(value, "f")
+    if "." in rendered:
+        rendered = rendered.rstrip("0").rstrip(".")
+    return "0" if rendered in {"", "-0"} else rendered
 
 
 def _sum_exact(values: list[Decimal]) -> Decimal:
