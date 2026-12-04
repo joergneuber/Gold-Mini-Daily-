@@ -213,7 +213,7 @@ def update_drawdown_state(
     if not isinstance(cycle_complete, bool) or not isinstance(data_error, bool):
         raise PortfolioRiskError("cycle_complete and data_error must be booleans")
     if current > peak:
-        peak = current
+        raise PortfolioRiskError("peak_equity must be the authoritative high-water mark and cannot be below current_equity")
     with localcontext() as context:
         context.prec = max(context.prec, len(peak.as_tuple().digits) + len(current.as_tuple().digits) + 12)
         drawdown = (peak - current) / peak * Decimal("100")
