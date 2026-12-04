@@ -160,3 +160,11 @@ def test_portfolio_rejects_duplicate_position_ids_and_unhashable_candidate_ids()
         )
     with pytest.raises(PortfolioRiskError, match="signal IDs"):
         evaluate_signal_batch([], [RiskCandidate(["bad"], "V1E", "GOLD", "LONG", "1")])
+
+
+def test_c2_budget_comparison_preserves_high_precision_risk_values():
+    result = evaluate_signal_batch(
+        [position("p1", risk="1.999999999999999999999999999999")],
+        [candidate("s1", risk="0.000000000000000000000000000002")],
+    )
+    assert result[0].status == "CONFLICT"
