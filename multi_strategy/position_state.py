@@ -61,7 +61,8 @@ def _positive_decimal(value: Any, field: str) -> Decimal:
 
 
 def _normalized_decimal(value: Decimal) -> str:
-    return format(value, "f")
+    normalized = value.normalize()
+    return "0" if normalized == 0 else format(normalized, "f")
 
 
 def _sum_exact(values: list[Decimal]) -> Decimal:
