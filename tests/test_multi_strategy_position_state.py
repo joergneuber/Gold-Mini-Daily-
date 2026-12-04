@@ -140,3 +140,10 @@ def test_fill_quantity_aggregation_does_not_round_to_default_decimal_context():
     totals = fill_totals(state)
     assert totals["Q_filled_entry"] == quantity
     assert totals["Q_filled_exit"] == quantity
+
+
+def test_position_state_rejects_lifecycle_or_snapshot_inconsistency():
+    with pytest.raises(PositionReplayError, match="lifecycle"):
+        PositionState("position-1", lifecycle="DATA_ERROR")
+    with pytest.raises(PositionReplayError, match="snapshot"):
+        replace(PositionState("position-1"), entry_snapshot=object())
