@@ -173,3 +173,32 @@ def test_c2_budget_comparison_preserves_high_precision_risk_values():
 def test_risk_euro_conversion_rejects_unvalidated_period_type():
     with pytest.raises(PortfolioRiskError):
         risk_eur("1", object())
+
+
+def test_c7_locked_portfolio_blocks_all_new_candidates_without_mutating_positions():
+    existing = position("p1", risk="0.5")
+    result = evaluate_signal_batch(
+        [existing],
+        [candidate("s1", instrument="SILVER", risk="0.25"),
+         candidate("s2", instrument="PLATINUM", risk="0.25")],
+        portfolio_locked=True,
+    )
+    assert [item.status for item in result] == ["CONFLICT", "CONFLICT"]
+    assert all("C7" in item.reason for item in result)
+    assert existing.lifecycle == "OPEN"
+
+
+def test_c3_simultaneous_opposite_candidates_conflict_without_priority():
+    result = evaluate_signal_batch(
+        [],
+        [candidate("long", instrument="GOLD", direction="LONG", risk="0.5"),
+         candidate("short", instrument="GOLD", direction="SHORT", risk="0.5")],
+    )
+    assert [item.status for item in result] == ["CONFLICT", "CONFLICT"]
+
+
+def test_c4_risk_candidate_is_never_automatically_resized():
+    requested = candidate("s1", risk="1.25")
+    result = evaluate_signal_batch([], [requested])
+    assert result[0].status == "PERMITTED"
+    assert requested.initial_risk_r == "1.25"
