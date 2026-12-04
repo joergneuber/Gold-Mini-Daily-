@@ -216,9 +216,9 @@ def apply_fill(
         raise PositionReplayError("exit fill cannot exist before an actual entry fill")
     entered = _sum_exact([_positive_decimal(item.quantity, "entry quantity") for item in entry_fills])
     exited = _sum_exact([_positive_decimal(item.quantity, "exit quantity") for item in exit_fills])
-    if exited + qty > entered:
-        raise PositionReplayError("exit fills exceed the total actual entry-filled quantity")
     new_exited = _sum_exact([exited, qty])
+    if new_exited > entered:
+        raise PositionReplayError("exit fills exceed the total actual entry-filled quantity")
     lifecycle = "CLOSED" if new_exited == entered else "CLOSING"
     return replace(state, lifecycle=lifecycle, fills=state.fills + (record,))
 
