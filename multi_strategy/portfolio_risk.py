@@ -187,7 +187,7 @@ def evaluate_signal_batch(
         _decimal(item.initial_risk_r, "candidate initial_risk_r", positive=True)
         for item in new_signals if item.signal_id not in reasons
     )
-    if current_risk + candidate_risk > cap:
+    if _sum([current_risk, candidate_risk]) > cap:
         # Atomic batch semantics: no first-come/priority acceptance and no
         # implicit size-down. Every otherwise-eligible new signal conflicts.
         for item in new_signals:
