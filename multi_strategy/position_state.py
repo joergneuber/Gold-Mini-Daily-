@@ -218,7 +218,7 @@ def apply_fill(
     exited = _sum_exact([_positive_decimal(item.quantity, "exit quantity") for item in exit_fills])
     if exited + qty > entered:
         raise PositionReplayError("exit fills exceed the total actual entry-filled quantity")
-    new_exited = exited + qty
+    new_exited = _sum_exact([exited, qty])
     lifecycle = "CLOSED" if new_exited == entered else "CLOSING"
     return replace(state, lifecycle=lifecycle, fills=state.fills + (record,))
 
