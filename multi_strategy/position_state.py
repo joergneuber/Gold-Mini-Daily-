@@ -7,7 +7,7 @@ actual fill independently and keeps the D1 first-fill snapshot immutable.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any, Mapping
 
 from .identifiers import canonical_json_bytes, redacted_payload_and_hash, require_event_id
@@ -62,6 +62,19 @@ def _positive_decimal(value: Any, field: str) -> Decimal:
 
 def _normalized_decimal(value: Decimal) -> str:
     return format(value, "f")
+
+
+def _sum_exact(values: list[Decimal]) -> Decimal:
+    if not values:
+        return Decimal("0")
+    precision = max(len(value.as_tuple().digits) + abs(value.as_tuple().exponent) for value in values)
+    precision += len(str(len(values))) + 4
+    with localcontext() as context:
+        context.prec = max(context.prec, precision)
+        total = Decimal("0")
+        for value in values:
+            total += value
+        return total
 
 
 def _event_payload(payload: Mapping[str, Any]) -> tuple[str, str]:
@@ -142,8 +155,8 @@ def apply_fill(
 
     if not entry_fills:
         raise PositionReplayError("exit fill cannot exist before an actual entry fill")
-    entered = sum((_positive_decimal(item.quantity, "entry quantity") for item in entry_fills), Decimal("0"))
-    exited = sum((_positive_decimal(item.quantity, "exit quantity") for item in exit_fills), Decimal("0"))
+    entered = _sum_exact([_positive_decimal(item.quantity, "entry quantity") for item in entry_fills])
+    exited = _sum_exact([_positive_decimal(item.quantity, "exit quantity") for item in exit_fills])
     if exited + qty > entered:
         raise PositionReplayError("exit fills exceed the total actual entry-filled quantity")
     new_exited = exited + qty
@@ -181,12 +194,10 @@ def apply_data_error(state: PositionState) -> PositionState:
 
 def fill_totals(state: PositionState) -> dict[str, str]:
     """Return exact filled-quantity totals; does not infer order remainder."""
-    entries = sum(
-        (_positive_decimal(item.quantity, "entry quantity") for item in state.fills if item.side == "ENTRY"),
-        Decimal("0"),
-    )
-    exits = sum(
-        (_positive_decimal(item.quantity, "exit quantity") for item in state.fills if item.side == "EXIT"),
-        Decimal("0"),
-    )
+    entries = _sum_exact([
+        _positive_decimal(item.quantity, "entry quantity") for item in state.fills if item.side == "ENTRY"
+    ])
+    exits = _sum_exact([
+        _positive_decimal(item.quantity, "exit quantity") for item in state.fills if item.side == "EXIT"
+    ])
     return {"Q_filled_entry": _normalized_decimal(entries), "Q_filled_exit": _normalized_decimal(exits)}
