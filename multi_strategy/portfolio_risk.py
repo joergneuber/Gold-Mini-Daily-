@@ -95,7 +95,7 @@ def validate_risk_period(current: RiskPeriod | None, proposed: RiskPeriod) -> Ri
     if not isinstance(proposed, RiskPeriod) or not isinstance(proposed.period_key, str) or not proposed.period_key.strip():
         raise PortfolioRiskError("a non-empty calendar period key is required")
     period_key = proposed.period_key.strip()
-    if not re.fullmatch(r"\\d{4}-(0[1-9]|1[0-2])", period_key):
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period_key):
         raise PortfolioRiskError("period_key must be a calendar month in YYYY-MM format")
     value = _decimal(proposed.one_r_eur, "one_r_eur", positive=True)
     normalized = RiskPeriod(period_key, _fixed(value))
