@@ -82,7 +82,7 @@ def test_partial_exit_remains_closing_until_actual_quantity_fully_exited():
         payload={"reason": "manual_final_exit"},
     )
     assert state.lifecycle == "CLOSED"
-    assert fill_totals(state)["Q_filled_exit"] == "2.00"
+    assert fill_totals(state)["Q_filled_exit"] == "2"
 
 
 def test_exit_cannot_exceed_actual_entry_fills_or_precede_entry():
