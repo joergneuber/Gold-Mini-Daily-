@@ -48,8 +48,10 @@ def _sum(values: Iterable[Decimal]) -> Decimal:
 
 
 def _fixed(value: Decimal) -> str:
-    normalized = value.normalize()
-    return "0" if normalized == 0 else format(normalized, "f")
+    rendered = format(value, "f")
+    if "." in rendered:
+        rendered = rendered.rstrip("0").rstrip(".")
+    return "0" if rendered in {"", "-0"} else rendered
 
 
 @dataclass(frozen=True)
