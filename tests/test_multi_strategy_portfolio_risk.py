@@ -151,3 +151,12 @@ def test_c7_requires_peak_equity_to_be_an_authoritative_high_water_mark():
             DrawdownState(), peak_equity="95", current_equity="100",
             cycle_complete=True, data_error=False,
         )
+
+
+def test_portfolio_rejects_duplicate_position_ids_and_unhashable_candidate_ids():
+    with pytest.raises(PortfolioRiskError, match="unique"):
+        evaluate_signal_batch(
+            [position("duplicate"), position("duplicate", instrument="SILVER")], [],
+        )
+    with pytest.raises(PortfolioRiskError, match="signal IDs"):
+        evaluate_signal_batch([], [RiskCandidate(["bad"], "V1E", "GOLD", "LONG", "1")])
