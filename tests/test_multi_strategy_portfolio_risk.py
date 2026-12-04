@@ -132,7 +132,7 @@ def test_c7_data_error_invalidates_prior_clean_cycle_even_before_cycle_completio
 
 
 def test_portfolio_rejects_malformed_existing_position_and_lock_flag():
-    with pytest.raises(PortfolioRiskError, match="identity"):
+    with pytest.raises(PortfolioRiskError, match="position IDs"):
         evaluate_signal_batch(
             [RiskPosition("", "V1E", "GOLD", "LONG", "1", "OPEN")], [],
         )
