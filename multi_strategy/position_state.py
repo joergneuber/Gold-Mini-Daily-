@@ -253,6 +253,8 @@ def apply_data_error(state: PositionState) -> PositionState:
 
 def fill_totals(state: PositionState) -> dict[str, str]:
     """Return exact filled-quantity totals; does not infer order remainder."""
+    if not isinstance(state, PositionState):
+        raise PositionReplayError("state must be a PositionState")
     entries = _sum_exact([
         _positive_decimal(item.quantity, "entry quantity") for item in state.fills if item.side == "ENTRY"
     ])
