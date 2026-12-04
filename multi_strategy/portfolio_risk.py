@@ -125,6 +125,10 @@ def evaluate_signal_batch(
     open_positions = tuple(positions)
     new_signals = tuple(candidates)
     cap = _decimal(max_open_initial_risk_r, "max_open_initial_risk_r", positive=True)
+    if any(not isinstance(item, RiskPosition) for item in open_positions):
+        raise PortfolioRiskError("positions must contain RiskPosition records")
+    if any(not isinstance(item, RiskCandidate) for item in new_signals):
+        raise PortfolioRiskError("candidates must contain RiskCandidate records")
     if len({item.signal_id for item in new_signals}) != len(new_signals):
         raise PortfolioRiskError("candidate signal IDs must be unique")
     for item in open_positions:
