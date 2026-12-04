@@ -47,7 +47,8 @@ def _sum(values: Iterable[Decimal]) -> Decimal:
 
 
 def _fixed(value: Decimal) -> str:
-    return format(value, "f")
+    normalized = value.normalize()
+    return "0" if normalized == 0 else format(normalized, "f")
 
 
 @dataclass(frozen=True)
