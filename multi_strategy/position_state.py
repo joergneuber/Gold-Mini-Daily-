@@ -47,6 +47,44 @@ class PositionState:
     stop_trigger_event_ids: tuple[str, ...] = ()
     data_error: bool = False
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.position_id, str) or not self.position_id.strip():
+            raise PositionReplayError("position_id must be a non-empty string")
+        if self.lifecycle not in {"OPEN", "CLOSING", "CLOSED"}:
+            raise PositionReplayError("position lifecycle must be OPEN, CLOSING or CLOSED")
+        if not isinstance(self.data_error, bool):
+            raise PositionReplayError("data_error must be a boolean")
+        if not isinstance(self.fills, tuple) or not isinstance(self.stop_trigger_event_ids, tuple):
+            raise PositionReplayError("position event collections must be immutable tuples")
+        if len({item.event_id for item in self.fills}) != len(self.fills):
+            raise PositionReplayError("position fill event IDs must be unique")
+        entry_fills = [item for item in self.fills if item.side == "ENTRY"]
+        exit_fills = [item for item in self.fills if item.side == "EXIT"]
+        if any(item.side not in {"ENTRY", "EXIT"} for item in self.fills):
+            raise PositionReplayError("position contains an unknown fill side")
+        if bool(entry_fills) != (self.entry_snapshot is not None):
+            raise PositionReplayError("D1 entry snapshot must exist exactly when an actual entry fill exists")
+        if entry_fills:
+            first = entry_fills[0]
+            snapshot = self.entry_snapshot
+            if (
+                snapshot.first_fill_event_id != first.event_id
+                or snapshot.event_timestamp_utc != first.event_timestamp_utc
+                or snapshot.quantity != first.quantity
+                or snapshot.price != first.price
+                or snapshot.payload_sha256 != first.payload_sha256
+            ):
+                raise PositionReplayError("D1 entry snapshot does not match the first actual entry fill")
+        if len(set(self.stop_trigger_event_ids)) != len(self.stop_trigger_event_ids):
+            raise PositionReplayError("stop trigger event IDs must be unique")
+        if self.lifecycle == "CLOSED" and not exit_fills:
+            raise PositionReplayError("CLOSED position requires actual exit fills")
+        if self.lifecycle == "CLOSED" and entry_fills:
+            entered = _sum_exact([_positive_decimal(item.quantity, "entry quantity") for item in entry_fills])
+            exited = _sum_exact([_positive_decimal(item.quantity, "exit quantity") for item in exit_fills])
+            if entered != exited:
+                raise PositionReplayError("CLOSED position requires full actual exit quantity")
+
 
 def _positive_decimal(value: Any, field: str) -> Decimal:
     if not isinstance(value, str) or not value.strip():
