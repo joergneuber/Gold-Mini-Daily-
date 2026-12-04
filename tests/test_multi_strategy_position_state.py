@@ -126,3 +126,17 @@ def test_fill_numeric_values_fail_closed_and_unknown_costs_are_not_zeroed():
     state = entry()
     assert "cost" not in state.fills[0].__dict__
     assert "fx" not in state.fills[0].__dict__
+
+
+def test_fill_quantity_aggregation_does_not_round_to_default_decimal_context():
+    quantity = "0.123456789012345678901234567890123456789"
+    state = entry(quantity=quantity)
+    state = apply_fill(
+        state, event_id="exit-precise", side="EXIT",
+        event_timestamp="2026-12-03T12:00:00Z",
+        quantity=quantity, price="4190", payload={},
+    )
+    assert state.lifecycle == "CLOSED"
+    totals = fill_totals(state)
+    assert totals["Q_filled_entry"] == quantity
+    assert totals["Q_filled_exit"] == quantity
