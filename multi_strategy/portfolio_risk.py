@@ -103,13 +103,18 @@ def validate_risk_period(current: RiskPeriod | None, proposed: RiskPeriod) -> Ri
         raise PortfolioRiskError("period_key must be a calendar month in YYYY-MM format")
     value = _decimal(proposed.one_r_eur, "one_r_eur", positive=True)
     normalized = RiskPeriod(period_key, _fixed(value))
-    if current is not None and current.period_key == normalized.period_key and current.one_r_eur != normalized.one_r_eur:
-        raise PortfolioRiskError("1R euro value is immutable within its calendar period")
+    if current is not None:
+        if not isinstance(current.period_key, str) or not current.period_key.strip():
+            raise PortfolioRiskError("current period key must be non-empty")
+        if current.period_key.strip() == normalized.period_key:
+            current_value = _decimal(current.one_r_eur, "current one_r_eur", positive=True)
+            if current_value != value:
+                raise PortfolioRiskError("1R euro value is immutable within its calendar period")
     return normalized
 
 
 def risk_eur(risk_r: str, period: RiskPeriod) -> str:
-    period = validate_risk_period(period, period)
+    period = validate_risk_period(None, period)
     risk = _decimal(risk_r, "risk_r", nonnegative=True)
     one_r = _decimal(period.one_r_eur, "one_r_eur", positive=True)
     with localcontext() as context:
