@@ -116,12 +116,18 @@ def evaluate_signal_batch(
     max_open_initial_risk_r: str = "2.0",
 ) -> tuple[RiskDecision, ...]:
     """Evaluate simultaneous candidates atomically, without priority or sizing."""
+    if not isinstance(portfolio_locked, bool):
+        raise PortfolioRiskError("portfolio_locked must be a boolean")
     open_positions = tuple(positions)
     new_signals = tuple(candidates)
     cap = _decimal(max_open_initial_risk_r, "max_open_initial_risk_r", positive=True)
     if len({item.signal_id for item in new_signals}) != len(new_signals):
         raise PortfolioRiskError("candidate signal IDs must be unique")
     for item in open_positions:
+        if not all(isinstance(value, str) and value.strip() for value in (
+            item.position_id, item.strategy_id, item.instrument_id,
+        )):
+            raise PortfolioRiskError("position identity fields must be non-empty strings")
         if item.lifecycle not in {"OPEN", "CLOSING", "CLOSED"}:
             raise PortfolioRiskError("position lifecycle is invalid")
         if item.direction not in {"LONG", "SHORT"}:
@@ -192,6 +198,8 @@ def update_drawdown_state(
     """Apply C7 10% lock / <=5% and two clean complete cycles to unlock."""
     if not isinstance(state, DrawdownState):
         raise PortfolioRiskError("state must be a DrawdownState")
+    if not isinstance(state.locked, bool) or isinstance(state.qualifying_clean_cycles, bool) or not isinstance(state.qualifying_clean_cycles, int) or not 0 <= state.qualifying_clean_cycles <= 1:
+        raise PortfolioRiskError("drawdown state counters or lock flag are invalid")
     peak = _decimal(peak_equity, "peak_equity", positive=True)
     current = _decimal(current_equity, "current_equity", positive=True)
     if not isinstance(cycle_complete, bool) or not isinstance(data_error, bool):
@@ -208,10 +216,10 @@ def update_drawdown_state(
         return DrawdownState(locked=False, qualifying_clean_cycles=0, last_drawdown_pct=drawdown_text)
     if drawdown > Decimal("5"):
         return DrawdownState(locked=True, qualifying_clean_cycles=0, last_drawdown_pct=drawdown_text)
-    if not cycle_complete:
-        return replace(state, last_drawdown_pct=drawdown_text)
     if data_error:
         return DrawdownState(locked=True, qualifying_clean_cycles=0, last_drawdown_pct=drawdown_text)
+    if not cycle_complete:
+        return replace(state, last_drawdown_pct=drawdown_text)
     clean_cycles = state.qualifying_clean_cycles + 1
     if clean_cycles >= 2:
         return DrawdownState(locked=False, qualifying_clean_cycles=0, last_drawdown_pct=drawdown_text)
