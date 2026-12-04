@@ -120,3 +120,21 @@ def test_invalid_or_binary_float_risk_inputs_fail_closed():
             DrawdownState(), peak_equity=100.0, current_equity="95",
             cycle_complete=True, data_error=False,
         )
+
+
+def test_c7_data_error_invalidates_prior_clean_cycle_even_before_cycle_completion():
+    state = DrawdownState(locked=True, qualifying_clean_cycles=1)
+    state = update_drawdown_state(
+        state, peak_equity="100", current_equity="95",
+        cycle_complete=False, data_error=True,
+    )
+    assert state.locked and state.qualifying_clean_cycles == 0
+
+
+def test_portfolio_rejects_malformed_existing_position_and_lock_flag():
+    with pytest.raises(PortfolioRiskError, match="identity"):
+        evaluate_signal_batch(
+            [RiskPosition("", "V1E", "GOLD", "LONG", "1", "OPEN")], [],
+        )
+    with pytest.raises(PortfolioRiskError, match="boolean"):
+        evaluate_signal_batch([], [candidate("s1")], portfolio_locked="false")
