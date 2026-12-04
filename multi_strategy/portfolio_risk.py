@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation, localcontext
+import re
 from typing import Iterable
 
 
@@ -93,8 +94,11 @@ class DrawdownState:
 def validate_risk_period(current: RiskPeriod | None, proposed: RiskPeriod) -> RiskPeriod:
     if not isinstance(proposed, RiskPeriod) or not isinstance(proposed.period_key, str) or not proposed.period_key.strip():
         raise PortfolioRiskError("a non-empty calendar period key is required")
+    period_key = proposed.period_key.strip()
+    if not re.fullmatch(r"\\d{4}-(0[1-9]|1[0-2])", period_key):
+        raise PortfolioRiskError("period_key must be a calendar month in YYYY-MM format")
     value = _decimal(proposed.one_r_eur, "one_r_eur", positive=True)
-    normalized = RiskPeriod(proposed.period_key.strip(), _fixed(value))
+    normalized = RiskPeriod(period_key, _fixed(value))
     if current is not None and current.period_key == normalized.period_key and current.one_r_eur != normalized.one_r_eur:
         raise PortfolioRiskError("1R euro value is immutable within its calendar period")
     return normalized
