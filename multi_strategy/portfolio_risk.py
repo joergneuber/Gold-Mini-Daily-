@@ -138,9 +138,9 @@ def evaluate_signal_batch(
             item.position_id, item.strategy_id, item.instrument_id,
         )):
             raise PortfolioRiskError("position identity fields must be non-empty strings")
-        if item.lifecycle not in {"OPEN", "CLOSING", "CLOSED"}:
+        if not isinstance(item.lifecycle, str) or item.lifecycle not in {"OPEN", "CLOSING", "CLOSED"}:
             raise PortfolioRiskError("position lifecycle is invalid")
-        if item.direction not in {"LONG", "SHORT"}:
+        if not isinstance(item.direction, str) or item.direction not in {"LONG", "SHORT"}:
             raise PortfolioRiskError("position direction is invalid")
         if item.lifecycle != "CLOSED":
             _decimal(item.initial_risk_r, "position initial_risk_r", nonnegative=True)
