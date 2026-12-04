@@ -221,3 +221,10 @@ Added pure, fail-closed technical foundations; these are not yet connected to a 
 - The caller must supply verified strategy/instrument mapping, exact event payloads, initial-risk values, calendar period and authoritative equity/high-water-mark observations.
 - Instrument precision, contract sizing, costs/FX, strategy-specific fill mapping, CRV_BREACH treatment and actual account baseline remain gated. No values are inferred.
 - No live Sheets writes, broker calls, orders, backtests or main-branch changes were made.
+
+
+## Current verification follow-up – 2026-12-04
+
+A new precision regression test initially failed because Decimal.normalize() applies the active decimal context and can round long coefficients. The canonical decimal formatter was changed to render the exact fixed-point string and strip only insignificant trailing fractional zeroes. The same formatter is used by the position-fill and portfolio-risk layers.
+
+The subsequent GitHub Actions run is being monitored against the branch head; earlier failed runs are retained in history and are not represented as passing.
