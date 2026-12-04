@@ -131,8 +131,14 @@ def evaluate_signal_batch(
         raise PortfolioRiskError("positions must contain RiskPosition records")
     if any(not isinstance(item, RiskCandidate) for item in new_signals):
         raise PortfolioRiskError("candidates must contain RiskCandidate records")
+    if any(not isinstance(item.signal_id, str) or not item.signal_id.strip() for item in new_signals):
+        raise PortfolioRiskError("candidate signal IDs must be non-empty strings")
     if len({item.signal_id for item in new_signals}) != len(new_signals):
         raise PortfolioRiskError("candidate signal IDs must be unique")
+    if any(not isinstance(item.position_id, str) or not item.position_id.strip() for item in open_positions):
+        raise PortfolioRiskError("position IDs must be non-empty strings")
+    if len({item.position_id for item in open_positions}) != len(open_positions):
+        raise PortfolioRiskError("position IDs must be unique")
     for item in open_positions:
         if not all(isinstance(value, str) and value.strip() for value in (
             item.position_id, item.strategy_id, item.instrument_id,
