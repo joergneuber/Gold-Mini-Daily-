@@ -147,3 +147,15 @@ def test_position_state_rejects_lifecycle_or_snapshot_inconsistency():
         PositionState("position-1", lifecycle="DATA_ERROR")
     with pytest.raises(PositionReplayError, match="snapshot"):
         replace(PositionState("position-1"), entry_snapshot=object())
+
+
+def test_exit_overfill_guard_does_not_round_away_a_high_precision_excess():
+    quantity = "0.123456789012345678901234567890123456789"
+    excess = "0.123456789012345678901234567890123456790"
+    state = entry(quantity=quantity)
+    with pytest.raises(PositionReplayError, match="exceed"):
+        apply_fill(
+            state, event_id="exit-overfill-precise", side="EXIT",
+            event_timestamp="2026-12-03T12:00:00Z",
+            quantity=excess, price="4190", payload={},
+        )
