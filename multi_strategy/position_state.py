@@ -50,12 +50,18 @@ class PositionState:
     def __post_init__(self) -> None:
         if not isinstance(self.position_id, str) or not self.position_id.strip():
             raise PositionReplayError("position_id must be a non-empty string")
-        if self.lifecycle not in {"OPEN", "CLOSING", "CLOSED"}:
+        if not isinstance(self.lifecycle, str) or self.lifecycle not in {"OPEN", "CLOSING", "CLOSED"}:
             raise PositionReplayError("position lifecycle must be OPEN, CLOSING or CLOSED")
         if not isinstance(self.data_error, bool):
             raise PositionReplayError("data_error must be a boolean")
         if not isinstance(self.fills, tuple) or not isinstance(self.stop_trigger_event_ids, tuple):
             raise PositionReplayError("position event collections must be immutable tuples")
+        if any(not isinstance(item, FillRecord) for item in self.fills):
+            raise PositionReplayError("position fills must contain FillRecord values")
+        if self.entry_snapshot is not None and not isinstance(self.entry_snapshot, EntrySnapshot):
+            raise PositionReplayError("entry_snapshot must be an EntrySnapshot")
+        if any(not isinstance(item, str) or not item.strip() for item in self.stop_trigger_event_ids):
+            raise PositionReplayError("stop trigger event IDs must be non-empty strings")
         if len({item.event_id for item in self.fills}) != len(self.fills):
             raise PositionReplayError("position fill event IDs must be unique")
         entry_fills = [item for item in self.fills if item.side == "ENTRY"]
@@ -161,7 +167,7 @@ def apply_fill(
         timestamp = parse_explicit_timestamp(event_timestamp, "event_timestamp")
     except (ValueError, SchemaValidationError) as exc:
         raise PositionReplayError("fill identity or timestamp is invalid") from exc
-    if side not in {"ENTRY", "EXIT"}:
+    if not isinstance(side, str) or side not in {"ENTRY", "EXIT"}:
         raise PositionReplayError("fill side must be ENTRY or EXIT")
     qty = _positive_decimal(quantity, "quantity")
     px = _positive_decimal(price, "price")
