@@ -94,6 +94,8 @@ class DrawdownState:
 
 
 def validate_risk_period(current: RiskPeriod | None, proposed: RiskPeriod) -> RiskPeriod:
+    if current is not None and not isinstance(current, RiskPeriod):
+        raise PortfolioRiskError("current risk period must be a RiskPeriod")
     if not isinstance(proposed, RiskPeriod) or not isinstance(proposed.period_key, str) or not proposed.period_key.strip():
         raise PortfolioRiskError("a non-empty calendar period key is required")
     period_key = proposed.period_key.strip()
@@ -107,6 +109,7 @@ def validate_risk_period(current: RiskPeriod | None, proposed: RiskPeriod) -> Ri
 
 
 def risk_eur(risk_r: str, period: RiskPeriod) -> str:
+    period = validate_risk_period(period, period)
     risk = _decimal(risk_r, "risk_r", nonnegative=True)
     one_r = _decimal(period.one_r_eur, "one_r_eur", positive=True)
     with localcontext() as context:
