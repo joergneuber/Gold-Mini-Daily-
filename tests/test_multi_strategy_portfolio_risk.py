@@ -168,3 +168,8 @@ def test_c2_budget_comparison_preserves_high_precision_risk_values():
         [candidate("s1", risk="0.000000000000000000000000000002")],
     )
     assert result[0].status == "CONFLICT"
+
+
+def test_risk_euro_conversion_rejects_unvalidated_period_type():
+    with pytest.raises(PortfolioRiskError):
+        risk_eur("1", object())
