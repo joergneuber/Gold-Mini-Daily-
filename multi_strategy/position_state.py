@@ -77,13 +77,21 @@ class PositionState:
                 raise PositionReplayError("D1 entry snapshot does not match the first actual entry fill")
         if len(set(self.stop_trigger_event_ids)) != len(self.stop_trigger_event_ids):
             raise PositionReplayError("stop trigger event IDs must be unique")
-        if self.lifecycle == "CLOSED" and not exit_fills:
-            raise PositionReplayError("CLOSED position requires actual exit fills")
-        if self.lifecycle == "CLOSED" and entry_fills:
+        if self.stop_trigger_event_ids and self.lifecycle != "CLOSING":
+            raise PositionReplayError("a triggered position must remain CLOSING until actual exit fills complete")
+        if exit_fills:
             entered = _sum_exact([_positive_decimal(item.quantity, "entry quantity") for item in entry_fills])
             exited = _sum_exact([_positive_decimal(item.quantity, "exit quantity") for item in exit_fills])
-            if entered != exited:
-                raise PositionReplayError("CLOSED position requires full actual exit quantity")
+            if exited > entered:
+                raise PositionReplayError("exit fills exceed the total actual entry-filled quantity")
+            if exited == entered and self.lifecycle != "CLOSED":
+                raise PositionReplayError("fully exited position must have CLOSED lifecycle")
+            if exited < entered and self.lifecycle != "CLOSING":
+                raise PositionReplayError("partially exited position must have CLOSING lifecycle")
+        elif self.lifecycle == "CLOSED":
+            raise PositionReplayError("CLOSED position requires actual exit fills")
+        if self.lifecycle == "OPEN" and (exit_fills or self.stop_trigger_event_ids):
+            raise PositionReplayError("OPEN position cannot contain exit processing")
 
 
 def _positive_decimal(value: Any, field: str) -> Decimal:
