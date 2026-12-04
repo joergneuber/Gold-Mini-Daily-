@@ -195,3 +195,29 @@ Verification:
 - GitHub Actions run 47201630347: success on commit 20fa0ca9fa557f7d0406211ec114c933f407c30d.
 - Foundation tests, Python compilation, Apps Script syntax and Python/Apps Script snapshot-hash parity passed.
 - No live Sheets writes, broker calls, backtests or writes to `main` were performed.
+
+
+## D1/D2 position lifecycle and C1-C7 risk primitives – 2026-12-04
+
+Added pure, fail-closed technical foundations; these are not yet connected to a live producer or Sheets projection.
+
+### D1/D2 and B5 fill lifecycle
+- The first actual ENTRY fill creates an immutable entry snapshot containing the first fill identity, UTC timestamp, exact quantity/price strings and redacted canonical payload/hash.
+- Every actual partial entry/exit remains a separate immutable fill record; same-ID exact retries are idempotent and conflicting reuse is rejected.
+- Exit fills cannot precede entry fills or exceed total actual entry-filled quantity.
+- Position lifecycle is restricted to OPEN/CLOSING/CLOSED. A stop trigger moves OPEN to CLOSING but never creates a fill. Only actual exit fills can close the position.
+- DATA_ERROR is tracked independently and never changes the lifecycle.
+- Quantity aggregation uses exact decimal arithmetic and does not apply an instrument-specific quantization rule. No order remainder is inferred; no costs or FX are defaulted to zero.
+
+### C1-C7 portfolio permission primitives
+- Shared initial-risk budget is evaluated across strategy positions, including CLOSING positions.
+- Instrument-wide opposite-direction exposure blocks new signals as CONFLICT without closing existing positions.
+- Simultaneous candidate batches are evaluated atomically. If the shared 2.0R budget is exceeded, all otherwise eligible candidates conflict; no priority or automatic size-down is applied.
+- The period 1R euro value is immutable within the supplied calendar period.
+- C7 implements the 10% lockout and <=5% recovery threshold with two full clean cycles. DATA_ERROR cycles do not qualify.
+
+### Explicit limitations
+- These are pure reducers/permission primitives and are not yet wired to EVENTS ingestion, POSITIONS/PORTFOLIO projection, or Sheets transaction plans.
+- The caller must supply verified strategy/instrument mapping, exact event payloads, initial-risk values, calendar period and authoritative equity/high-water-mark observations.
+- Instrument precision, contract sizing, costs/FX, strategy-specific fill mapping, CRV_BREACH treatment and actual account baseline remain gated. No values are inferred.
+- No live Sheets writes, broker calls, orders, backtests or main-branch changes were made.
