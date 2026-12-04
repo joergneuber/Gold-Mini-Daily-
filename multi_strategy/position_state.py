@@ -66,8 +66,12 @@ class PositionState:
             raise PositionReplayError("position fill event IDs must be unique")
         entry_fills = [item for item in self.fills if item.side == "ENTRY"]
         exit_fills = [item for item in self.fills if item.side == "EXIT"]
-        if any(item.side not in {"ENTRY", "EXIT"} for item in self.fills):
-            raise PositionReplayError("position contains an unknown fill side")
+        if any(
+            not isinstance(item.event_id, str) or not item.event_id.strip()
+            or not isinstance(item.side, str) or item.side not in {"ENTRY", "EXIT"}
+            for item in self.fills
+        ):
+            raise PositionReplayError("position contains malformed fill identity or side")
         if bool(entry_fills) != (self.entry_snapshot is not None):
             raise PositionReplayError("D1 entry snapshot must exist exactly when an actual entry fill exists")
         if entry_fills:
