@@ -106,7 +106,7 @@ def test_c7_data_error_does_not_count_and_more_than_five_percent_stays_locked():
 
 def test_c6_one_r_euro_value_is_fixed_for_the_calendar_period():
     period = validate_risk_period(None, RiskPeriod("2026-12", "125.00"))
-    assert risk_eur("1.5", period) == "187.5000"
+    assert risk_eur("1.5", period) == "187.5"
     assert validate_risk_period(period, RiskPeriod("2026-12", "125")) == period
     with pytest.raises(PortfolioRiskError, match="immutable"):
         validate_risk_period(period, RiskPeriod("2026-12", "130"))
