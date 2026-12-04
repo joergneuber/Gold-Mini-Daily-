@@ -25,6 +25,7 @@ class StrategyDefinition:
     live_entrypoint: str | None
     research_entrypoint: str
     source_blob_shas: tuple[str, ...]
+    rule_ids: tuple[str, ...] = ()
     strategy_version: str | None = None
     management_profile_id: str | None = None
     identity_status: str = "PROVISIONAL"
@@ -51,6 +52,7 @@ STRATEGIES: tuple[StrategyDefinition, ...] = (
             "a99cf68d98fd609562c9aee1b43095e61f58bbdb",
             "1d8e26f484201b934e399904bac9ca6fd248e6bd",
         ),
+        rule_ids=tuple(f"V1e-{index:02d}" for index in range(1, 9)),
     ),
     StrategyDefinition(
         strategy_id="RANGE_BREAKOUT",
@@ -63,6 +65,7 @@ STRATEGIES: tuple[StrategyDefinition, ...] = (
             "a99cf68d98fd609562c9aee1b43095e61f58bbdb",
             "1328ce22c71e93f199c361c8b7956cd048379cfa",
         ),
+        rule_ids=tuple(f"R-{index:02d}" for index in range(1, 9)),
     ),
     StrategyDefinition(
         strategy_id="CHARTTECHNIK_C_REVERSAL",
@@ -91,6 +94,7 @@ STRATEGIES: tuple[StrategyDefinition, ...] = (
         live_entrypoint=None,
         research_entrypoint="backtest_mean_reversion.py:backtest",
         source_blob_shas=("691ec9df46b2dee0826d20092ad2807f8b2a87b5",),
+        rule_ids=("MR-CRV-01", "MR-BE-01", "MR-TR-01", "MR-CD-01", "MR-RA-01"),
     ),
 )
 
