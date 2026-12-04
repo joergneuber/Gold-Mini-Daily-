@@ -143,3 +143,11 @@ def test_portfolio_rejects_malformed_existing_position_and_lock_flag():
 def test_c6_rejects_non_calendar_period_keys():
     with pytest.raises(PortfolioRiskError, match="YYYY-MM"):
         validate_risk_period(None, RiskPeriod("2026-Q4", "125"))
+
+
+def test_c7_requires_peak_equity_to_be_an_authoritative_high_water_mark():
+    with pytest.raises(PortfolioRiskError, match="high-water mark"):
+        update_drawdown_state(
+            DrawdownState(), peak_equity="95", current_equity="100",
+            cycle_complete=True, data_error=False,
+        )
